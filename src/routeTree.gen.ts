@@ -10,33 +10,91 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as EcuTypesRouteImport } from './routes/ecu-types'
+import { Route as LibraryRouteImport } from './routes/library'
+import { Route as LogsRouteImport } from './routes/logs'
+import { Route as ProcessorRouteImport } from './routes/processor'
+import { Route as SettingsRouteImport } from './routes/settings'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const EcuTypesRoute = EcuTypesRouteImport.update({
+  id: '/ecu-types',
+  path: '/ecu-types',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LibraryRoute = LibraryRouteImport.update({
+  id: '/library',
+  path: '/library',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LogsRoute = LogsRouteImport.update({
+  id: '/logs',
+  path: '/logs',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProcessorRoute = ProcessorRouteImport.update({
+  id: '/processor',
+  path: '/processor',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsRoute = SettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/ecu-types': typeof EcuTypesRoute
+  '/library': typeof LibraryRoute
+  '/logs': typeof LogsRoute
+  '/processor': typeof ProcessorRoute
+  '/settings': typeof SettingsRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/ecu-types': typeof EcuTypesRoute
+  '/library': typeof LibraryRoute
+  '/logs': typeof LogsRoute
+  '/processor': typeof ProcessorRoute
+  '/settings': typeof SettingsRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/ecu-types': typeof EcuTypesRoute
+  '/library': typeof LibraryRoute
+  '/logs': typeof LogsRoute
+  '/processor': typeof ProcessorRoute
+  '/settings': typeof SettingsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths:
+    '/' | '/ecu-types' | '/library' | '/logs' | '/processor' | '/settings'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to: '/' | '/ecu-types' | '/library' | '/logs' | '/processor' | '/settings'
+  id:
+    | '__root__'
+    | '/'
+    | '/ecu-types'
+    | '/library'
+    | '/logs'
+    | '/processor'
+    | '/settings'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  EcuTypesRoute: typeof EcuTypesRoute
+  LibraryRoute: typeof LibraryRoute
+  LogsRoute: typeof LogsRoute
+  ProcessorRoute: typeof ProcessorRoute
+  SettingsRoute: typeof SettingsRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +106,51 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/ecu-types': {
+      id: '/ecu-types'
+      path: '/ecu-types'
+      fullPath: '/ecu-types'
+      preLoaderRoute: typeof EcuTypesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/library': {
+      id: '/library'
+      path: '/library'
+      fullPath: '/library'
+      preLoaderRoute: typeof LibraryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/logs': {
+      id: '/logs'
+      path: '/logs'
+      fullPath: '/logs'
+      preLoaderRoute: typeof LogsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/processor': {
+      id: '/processor'
+      path: '/processor'
+      fullPath: '/processor'
+      preLoaderRoute: typeof ProcessorRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings': {
+      id: '/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof SettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  EcuTypesRoute: EcuTypesRoute,
+  LibraryRoute: LibraryRoute,
+  LogsRoute: LogsRoute,
+  ProcessorRoute: ProcessorRoute,
+  SettingsRoute: SettingsRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

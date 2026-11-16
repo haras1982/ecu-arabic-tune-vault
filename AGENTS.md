@@ -28,3 +28,5 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+- ECU data access goes only through src/services/ecuStorageService.ts and binary logic through src/services/ecuProcessingEngine.ts — so a SQLite/native engine can replace them without UI changes.

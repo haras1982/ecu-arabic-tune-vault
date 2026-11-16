@@ -1,0 +1,60 @@
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { ecuStorageService as svc, seedDatabase, type EcuDatabase } from "@/services/ecuStorageService";
+import type { EcuType, ProcessingLog, SoftwareRecord } from "@/services/ecuTypes";
+
+const uid = (p: string) => `${p}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+
+interface Ctx extends EcuDatabase {
+  ready: boolean;
+  saveEcu(e: Omit<EcuType, "id"> & { id?: string | undefined }): void;
+  deleteEcu(id: string): void;
+  saveSoftware(r: Omit<SoftwareRecord, "id" | "createdAt"> & { id?: string | undefined }, blobs?: { original?: Uint8Array | undefined; modified?: Uint8Array | undefined }): string;
+  deleteSoftware(id: string): void;
+  addLog(l: Omit<ProcessingLog, "id" | "createdAt">): void;
+  resetAll(): void;
+}
+
+const EcuCtx = createContext<Ctx | null>(null);
+
+export function EcuProvider({ children }: { children: ReactNode }) {
+  const [db, setDb] = useState<EcuDatabase>(() => seedDatabase());
+  const [ready, setReady] = useState(false);
+  useEffect(() => { setDb(svc.load()); setReady(true); }, []);
+  const update = useCallback((fn: (d: EcuDatabase) => EcuDatabase) => {
+    setDb((d) => { const n = fn(d); svc.save(n); return n; });
+  }, []);
+
+  const value: Ctx = {
+    ...db, ready,
+    saveEcu: (e) => update((d) => e.id
+      ? { ...d, ecuTypes: d.ecuTypes.map((x) => (x.id === e.id ? { ...(e as EcuType) } : x)) }
+      : { ...d, ecuTypes: [...d.ecuTypes, { ...e, id: uid("ecu") }] }),
+    deleteEcu: (id) => update((d) => ({ ...d, ecuTypes: d.ecuTypes.filter((x) => x.id !== id) })),
+    saveSoftware: (r, blobs) => {
+      const id = r.id ?? uid("sw");
+      const existing = db.software.find((s) => s.id === id);
+      // Immutable original: once stored, it cannot be replaced.
+      let original = r.original;
+      if (existing?.original) original = existing.original;
+      else if (blobs?.original && original) { svc.putBlob(`${id}:original`, blobs.original); original = { ...original, hasData: true }; }
+      let modified = r.modified;
+      if (blobs?.modified && modified) { svc.putBlob(`${id}:modified`, blobs.modified); modified = { ...modified, hasData: true }; }
+      if (!modified) svc.deleteBlob(`${id}:modified`);
+      const rec: SoftwareRecord = { ...r, id, original, modified, createdAt: existing?.createdAt ?? new Date().toISOString() };
+      update((d) => ({ ...d, software: existing ? d.software.map((s) => (s.id === id ? rec : s)) : [rec, ...d.software] }));
+      return id;
+    },
+    deleteSoftware: (id) => { svc.deleteBlob(`${id}:original`); svc.deleteBlob(`${id}:modified`); update((d) => ({ ...d, software: d.software.filter((s) => s.id !== id) })); },
+    addLog: (l) => update((d) => ({ ...d, logs: [{ ...l, id: uid("log"), createdAt: new Date().toISOString() }, ...d.logs] })),
+    resetAll: () => { const s = seedDatabase(); svc.save(s); setDb(s); },
+  };
+  return <EcuCtx.Provider value={value}>{children}</EcuCtx.Provider>;
+}
+
+export function useEcu() {
+  const c = useContext(EcuCtx);
+  if (!c) throw new Error("useEcu outside provider");
+  return c;
+}
+
+export { svc as storage };

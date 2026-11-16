@@ -1,0 +1,60 @@
+export type Manufacturer = "Bosch" | "Continental" | "Delphi" | "Marelli" | "Siemens" | "Denso";
+
+export interface EcuType {
+  id: string;
+  code: string;
+  manufacturer: Manufacturer;
+  mcu: string;
+  expectedSizeBytes: number;
+  notes: string;
+}
+
+export interface BinFileMeta {
+  fileName: string;
+  sizeBytes: number;
+  sha256: string;
+  uploadedAt: string;
+  /** true when the binary bytes are held in the storage service (downloadable / processable) */
+  hasData: boolean;
+}
+
+export interface SoftwareRecord {
+  id: string;
+  softwareNumber: string;
+  ecuTypeId: string;
+  original: (BinFileMeta & { immutable: true }) | null;
+  modified: (BinFileMeta & { tag: string }) | null;
+  notes: string;
+  createdAt: string;
+}
+
+export type LogResult = "success" | "not_found" | "incompatible" | "unrecognized";
+
+export interface ProcessingLog {
+  id: string;
+  fileName: string;
+  sizeBytes: number;
+  softwareNumber: string | null;
+  ecuCode: string | null;
+  result: LogResult;
+  reason: string;
+  createdAt: string;
+  outputFileName: string | null;
+  /** key into storage blob store; only set for genuinely generated outputs */
+  outputBlobKey: string | null;
+}
+
+export interface BinAnalysis {
+  fileName: string;
+  sizeBytes: number;
+  sha256: string;
+  detectedSoftwareNumbers: string[];
+  detectedEcuCodes: string[];
+  readable: boolean;
+  error?: string;
+}
+
+export type MatchOutcome =
+  | { kind: "A"; analysis: BinAnalysis; record: SoftwareRecord; ecu: EcuType }
+  | { kind: "B"; analysis: BinAnalysis; softwareNumber: string | null; ecuCode: string | null }
+  | { kind: "C"; analysis: BinAnalysis; reasons: string[]; record?: SoftwareRecord; ecu?: EcuType };
