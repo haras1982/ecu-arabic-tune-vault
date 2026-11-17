@@ -50,6 +50,10 @@ export interface BinAnalysis {
   sha256: string;
   detectedSoftwareNumbers: string[];
   detectedEcuCodes: string[];
+  /** software numbers parsed from the file name — a hint only, never sufficient for compatibility */
+  fileNameSoftwareNumbers: string[];
+  /** microcontroller signatures (e.g. TC1793) found in content or file name */
+  detectedMcus: string[];
   readable: boolean;
   error?: string;
 }

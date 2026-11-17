@@ -2,13 +2,15 @@ import { useState } from "react";
 import { Lock, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { useEcu } from "@/lib/ecu/store";
-import { formatSize, sha256Hex } from "@/services/ecuProcessingEngine";
+import { formatSize, sha256Hex, validateBinFile } from "@/services/ecuProcessingEngine";
 import type { BinFileMeta, EcuType, Manufacturer, SoftwareRecord } from "@/services/ecuTypes";
 import { Btn, Field, Modal, Mono, inputCls } from "./ui";
 
 export interface PickedFile { meta: BinFileMeta; data: Uint8Array }
 
 export async function readBinFile(f: File): Promise<PickedFile> {
+  const v = validateBinFile(f.name, f.size);
+  if (!v.ok) throw new Error(v.error);
   const data = new Uint8Array(await f.arrayBuffer());
   return { data, meta: { fileName: f.name, sizeBytes: data.length, sha256: await sha256Hex(data), uploadedAt: new Date().toISOString(), hasData: true } };
 }
@@ -30,7 +32,7 @@ function FileSlot({ label, meta, locked, onPick }: { label: string; meta: BinFil
       {!locked && (
         <label className="mt-2 inline-flex cursor-pointer items-center gap-2 rounded-md border border-border bg-card px-3 py-1.5 text-xs font-semibold hover:bg-muted">
           <Upload className="h-3.5 w-3.5" />{meta ? "استبدال" : "اختيار ملف"} <Mono>.bin</Mono>
-          <input type="file" accept=".bin,.BIN,application/octet-stream" className="hidden" onChange={async (e) => { const f = e.target.files?.[0]; if (f) onPick(await readBinFile(f)); e.target.value = ""; }} />
+          <input type="file" accept=".bin,.BIN,.ori,.mod,application/octet-stream,application/x-binary,*/*" className="hidden" onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ""; if (!f) return; try { onPick(await readBinFile(f)); } catch (err) { toast.error((err as Error).message || "فشل قراءة الملف"); } }} />
         </label>
       )}
     </div>

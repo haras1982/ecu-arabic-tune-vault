@@ -28,7 +28,7 @@ const ago = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
 
 export function seedDatabase(): EcuDatabase {
   const ecuTypes: EcuType[] = [
-    { id: "ecu-1", code: "EDC17C57", manufacturer: "Bosch", mcu: "TriCore TC1793", expectedSizeBytes: 4096 * KB, notes: "VAG 2.0 TDI CR — قراءة عبر Bench/Boot." },
+    { id: "ecu-1", code: "EDC17C57", manufacturer: "Bosch", mcu: "TriCore TC1793 / TC1797", expectedSizeBytes: 4096 * KB, notes: "VAG 2.0 TDI CR — قراءة عبر Bench/Boot." },
     { id: "ecu-2", code: "MED17.5.25", manufacturer: "Bosch", mcu: "TriCore TC1767", expectedSizeBytes: 2048 * KB, notes: "VAG 1.4/1.8 TSI." },
     { id: "ecu-3", code: "SID807EVO", manufacturer: "Continental", mcu: "Freescale MPC5644", expectedSizeBytes: 4096 * KB, notes: "PSA / Ford 2.0 HDi." },
     { id: "ecu-4", code: "DCM6.2A", manufacturer: "Delphi", mcu: "TriCore TC1797", expectedSizeBytes: 4096 * KB, notes: "Renault / Nissan 1.5 dCi." },

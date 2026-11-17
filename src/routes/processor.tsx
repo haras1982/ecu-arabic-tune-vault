@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { useEcu, storage } from "@/lib/ecu/store";
 import { Btn, Card, Field, Mono, PageHeader, inputCls } from "@/components/ecu/ui";
 import { SoftwareForm, type PickedFile } from "@/components/ecu/forms";
-import { analyzeBinary, buildTestBinary, downloadBytes, formatSize, generateOutput, matchAnalysis } from "@/services/ecuProcessingEngine";
+import { analyzeBinary, buildTestBinary, downloadBytes, formatSize, applyDiff, computeDiff, matchAnalysis, validateBinFile } from "@/services/ecuProcessingEngine";
 import type { MatchOutcome } from "@/services/ecuTypes";
 
 export const Route = createFileRoute("/processor")({
@@ -24,7 +24,7 @@ function ProcessorPage() {
   const [drag, setDrag] = useState(false);
   const [input, setInput] = useState<PickedFile | null>(null);
   const [out, setOut] = useState<MatchOutcome | null>(null);
-  const [done, setDone] = useState<{ name: string; data: Uint8Array; sha: string } | null>(null);
+  const [done, setDone] = useState<{ name: string; data: Uint8Array; sha: string; regions: number; bytes: number } | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [t, setT] = useState({ ecu: ecuTypes[0]?.code ?? "EDC17C57", sw: "1037542891", kb: "4096" });
 
@@ -36,7 +36,7 @@ function ProcessorPage() {
       setInput({ data, meta: { fileName, sizeBytes: a.sizeBytes, sha256: a.sha256, uploadedAt: new Date().toISOString(), hasData: true } });
       setOut(m);
       if (m.kind !== "A") addLog({
-        fileName, sizeBytes: a.sizeBytes, softwareNumber: a.detectedSoftwareNumbers[0] ?? null, ecuCode: m.kind === "C" && m.ecu ? m.ecu.code : a.detectedEcuCodes[0] ?? null,
+        fileName, sizeBytes: a.sizeBytes, softwareNumber: a.detectedSoftwareNumbers[0] ?? a.fileNameSoftwareNumbers[0] ?? null, ecuCode: m.kind === "C" && m.ecu ? m.ecu.code : a.detectedEcuCodes[0] ?? null,
         result: m.kind === "B" ? "not_found" : m.record ? "incompatible" : "unrecognized", reason: m.kind === "B" ? "رقم السوفت وير غير مسجل في المكتبة" : m.reasons.join(" | "), outputFileName: null, outputBlobKey: null,
       });
     } catch (e) { toast.error("تعذر قراءة الملف: " + (e as Error).message); }
@@ -44,21 +44,28 @@ function ProcessorPage() {
   };
   const onFile = async (f?: File): Promise<void> => {
     if (!f) return;
-    if (!/\.bin$/i.test(f.name)) { toast.error("يُقبل فقط ملفات .bin"); return; }
-    await run(f.name, new Uint8Array(await f.arrayBuffer()));
+    const v = validateBinFile(f.name, f.size);
+    if (!v.ok) { toast.error(v.error); return; }
+    let data: Uint8Array;
+    try { data = new Uint8Array(await f.arrayBuffer()); }
+    catch (e) { toast.error(`فشل قراءة الملف "${f.name}" من الجهاز: ${(e as Error).message || "خطأ غير معروف"}`); return; }
+    if (data.length !== f.size) { toast.error(`قراءة ناقصة: تم قراءة ${data.length} من ${f.size} بايت`); return; }
+    await run(f.name.trim(), data);
   };
   const apply = async (): Promise<void> => {
     if (out?.kind !== "A" || !input) return;
     const r = out.record;
     const mod = storage.getBlob(`${r.id}:modified`);
+    const ori = storage.getBlob(`${r.id}:original`);
     if (!mod || !r.modified) { toast.error("الملف المعدّل غير متوفر"); return; }
+    if (!ori) { toast.error("بيانات الملف الأصلي غير محمّلة في هذه الجلسة — مطلوبة لحساب الفروقات"); return; }
     try {
-      const res = await generateOutput(mod, r.modified.sha256);
+      const res = await applyDiff(input.data, computeDiff(ori, mod));
       const name = input.meta.fileName.replace(/\.bin$/i, "") + `_${r.modified.tag.replace(/[^A-Za-z0-9]+/g, "_")}.bin`;
       const key = `out:${Date.now()}`;
       storage.putBlob(key, res.data);
-      addLog({ fileName: input.meta.fileName, sizeBytes: input.meta.sizeBytes, softwareNumber: r.softwareNumber, ecuCode: out.ecu.code, result: "success", reason: `تطبيق ${r.modified.tag}`, outputFileName: name, outputBlobKey: key });
-      setDone({ name, data: res.data, sha: res.sha256 });
+      addLog({ fileName: input.meta.fileName, sizeBytes: input.meta.sizeBytes, softwareNumber: r.softwareNumber, ecuCode: out.ecu.code, result: "success", reason: `تطبيق ${r.modified.tag} — ${res.regions} منطقة / ${res.bytesChanged} بايت`, outputFileName: name, outputBlobKey: key });
+      setDone({ name, data: res.data, sha: res.sha256, regions: res.regions, bytes: res.bytesChanged });
       toast.success("تم توليد الملف بنجاح");
     } catch (e) { toast.error((e as Error).message); }
   };
@@ -74,7 +81,7 @@ function ProcessorPage() {
             {busy ? <Loader2 className="h-10 w-10 animate-spin text-primary" /> : <UploadCloud className="h-10 w-10 text-primary" />}
             <div className="font-bold">اسحب ملف <Mono>.BIN</Mono> هنا أو اضغط للاختيار</div>
             <div className="text-xs text-muted-foreground">يتم الفحص محلياً: الحجم بالبايت، <Mono>SHA-256</Mono>، والبحث عن توقيعات ECU وأرقام Software</div>
-            <input type="file" accept=".bin,.BIN" className="hidden" onChange={(e) => { onFile(e.target.files?.[0]); e.target.value = ""; }} />
+            <input type="file" accept=".bin,.BIN,.ori,.mod,application/octet-stream,application/x-binary,*/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; void onFile(f); }} />
           </label>
 
           {a && (
@@ -85,6 +92,8 @@ function ProcessorPage() {
                 <div><dt className="text-xs text-muted-foreground">الحجم</dt><dd><Mono>{a.sizeBytes.toLocaleString("en")} bytes ({formatSize(a.sizeBytes)})</Mono></dd></div>
                 <div><dt className="text-xs text-muted-foreground">أرقام Software المكتشفة</dt><dd><Mono>{a.detectedSoftwareNumbers.join(", ") || "—"}</Mono></dd></div>
                 <div><dt className="text-xs text-muted-foreground">توقيعات ECU المكتشفة</dt><dd><Mono>{a.detectedEcuCodes.join(", ") || "—"}</Mono></dd></div>
+                <div><dt className="text-xs text-muted-foreground">رقم Software من اسم الملف (تلميح فقط)</dt><dd><Mono>{a.fileNameSoftwareNumbers.join(", ") || "—"}</Mono></dd></div>
+                <div><dt className="text-xs text-muted-foreground">المعالج MCU</dt><dd><Mono>{a.detectedMcus.join(", ") || "—"}</Mono></dd></div>
                 <div className="sm:col-span-2"><dt className="text-xs text-muted-foreground">SHA-256</dt><dd className="break-all"><Mono>{a.sha256 || "—"}</Mono></dd></div>
               </dl>
             </Card>
@@ -107,7 +116,8 @@ function ProcessorPage() {
                   : <Btn variant="navy" onClick={() => downloadBytes(done.data, done.name)}><Download className="h-4 w-4" />تنزيل <Mono>{done.name}</Mono></Btn>}
                 <span className="text-xs text-muted-foreground">الملف المرفوع والملف الأصلي في المكتبة لا يتم تعديلهما.</span>
               </div>
-              {done && <p className="mt-2 break-all text-xs text-success">SHA-256 الناتج: <Mono>{done.sha}</Mono></p>}
+              {done && <p className="mt-2 break-all text-xs text-success">تم تطبيق <Mono>{done.regions}</Mono> منطقة تعديل (<Mono>{done.bytes}</Mono> بايت) على ملفك · SHA-256 الناتج: <Mono>{done.sha}</Mono></p>}
+              {done && <p className="mt-1 text-xs text-warning-foreground">تنبيه: لا يتم إعادة حساب Checksum الخاص بالـ ECU تلقائياً — استخدم أداة تصحيح Checksum قبل الكتابة على السيارة.</p>}
             </Card>
           )}
 
