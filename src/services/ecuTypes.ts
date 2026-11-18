@@ -343,5 +343,17 @@ export interface SavedComparison {
   regionCount: number;
   classified: boolean;
   /** Capped; hex truncated per value. */
-  regions: { offset: number; length: number; zoneLabel: string; values: string[] }[];
+  regions: {
+    offset: number;
+    length: number;
+    zoneLabel: string;
+    values: string[];
+    /** Added later (optional so older saved records stay valid). */
+    zone?: "identity" | "calibration" | "unknown";
+    differing?: number[];
+  }[];
+  /** Added later; absent on records saved before restore support. */
+  allSameSize?: boolean;
+  unionBytes?: number;
+  unionPercent?: number;
 }

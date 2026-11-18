@@ -3,7 +3,12 @@
  * All fixtures are SYNTHETIC: they exercise the logic and prove nothing about real vehicle files.
  */
 import { describe, expect, it } from "vitest";
-import { compareMany, toSavedComparison, multiComparisonReport } from "@/services/ecuCompare";
+import {
+  compareMany,
+  fromSavedComparison,
+  toSavedComparison,
+  multiComparisonReport,
+} from "@/services/ecuCompare";
 import { locateRegion, parseAddress } from "@/components/ecu/HexDiff";
 import { evaluateCompatibility, type CompatInput } from "@/services/ecuCompatibility";
 import { seedDatabase } from "@/services/ecuStorageService";
@@ -93,6 +98,58 @@ describe("compareMany (2+ files)", () => {
     expect(saved.files[1]!.sha256).toBe(m.files[1]!.sha256);
     expect(JSON.stringify(saved)).not.toContain("data");
     expect(saved.regions).toHaveLength(1);
+  });
+});
+
+describe("saved comparison restore (regression: saved card could not be opened)", () => {
+  const three = async () =>
+    compareMany([
+      { name: "a.bin", data: synth() },
+      { name: "b.bin", data: synth("10SW019614", (d) => d.fill(0x11, 0x5000, 0x5004)) },
+      {
+        name: "c.bin",
+        data: synth("10SW019614", (d) => {
+          d.fill(0x22, 0x5000, 0x5002);
+          d.fill(0x33, 0x9000, 0x9008);
+        }),
+      },
+    ]);
+  it("round-trips files, SHA-256, matrix, union stats and hex regions", async () => {
+    const m = await three();
+    const saved = JSON.parse(JSON.stringify(toSavedComparison(m, "id1", "n")));
+    const r = fromSavedComparison(saved);
+    expect(r.files.map((f) => f.sha256)).toEqual(m.files.map((f) => f.sha256));
+    expect(r.files.map((f) => f.name)).toEqual(["a.bin", "b.bin", "c.bin"]);
+    expect(r.matrix).toEqual(m.matrix);
+    expect(r.unionBytes).toBe(m.unionBytes);
+    expect(r.unionPercent).toBe(m.unionPercent);
+    expect(r.allSameSize).toBe(true);
+    expect(r.regionCount).toBe(2);
+    expect(r.regions).toEqual(m.regions);
+  });
+  it("restores a record saved by the previous version (no zone/differing/union) without inventing values", async () => {
+    const m = await three();
+    const legacy = {
+      id: "old",
+      createdAt: "2026-11-18T00:00:00.000Z",
+      note: "",
+      files: m.files,
+      matrix: m.matrix,
+      regionCount: m.regionCount,
+      classified: false,
+      regions: m.regions.map((x) => ({
+        offset: x.offset,
+        length: x.length,
+        zoneLabel: x.zoneLabel,
+        values: x.values,
+      })),
+    };
+    const r = fromSavedComparison(legacy);
+    expect(r.allSameSize).toBe(true);
+    expect(r.unionBytes).toBe(-1);
+    expect(r.unionPercent).toBe(-1);
+    expect(r.regions.map((x) => x.differing)).toEqual(m.regions.map((x) => x.differing));
+    expect(r.regions.every((x) => x.zone === "unknown")).toBe(true);
   });
 });
 

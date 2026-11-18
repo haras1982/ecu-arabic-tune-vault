@@ -1,12 +1,25 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Download, GitCompare, Loader2, Plus, Save, Trash2, UploadCloud, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import {
+  Download,
+  FolderOpen,
+  GitCompare,
+  Loader2,
+  Plus,
+  RotateCcw,
+  Save,
+  Trash2,
+  UploadCloud,
+  X,
+} from "lucide-react";
+import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useEcu, storage } from "@/lib/ecu/store";
 import { Btn, Card, Field, Mono, PageHeader, formatPercent, inputCls } from "@/components/ecu/ui";
 import { MultiHexDiff } from "@/components/ecu/HexDiff";
+import { ConfirmModal } from "@/components/ecu/forms";
 import {
   compareMany,
+  fromSavedComparison,
   multiComparisonReport,
   toSavedComparison,
   type MultiComparison,
@@ -19,7 +32,7 @@ import {
   validateBinFile,
 } from "@/services/ecuProcessingEngine";
 import { profilesFor } from "@/services/ecuTransferEngine";
-import type { ExtractedIdentifier } from "@/services/ecuTypes";
+import type { ExtractedIdentifier, SavedComparison } from "@/services/ecuTypes";
 
 export const Route = createFileRoute("/compare")({
   head: () => ({
@@ -53,11 +66,16 @@ function ComparePage() {
   const [result, setResult] = useState<MultiComparison | null>(null);
   const [savedId, setSavedId] = useState<string | null>(null);
   const [note, setNote] = useState("");
+  /** Set when the displayed result was reopened from the saved list (no file bytes available). */
+  const [openedSaved, setOpenedSaved] = useState<SavedComparison | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<SavedComparison | null>(null);
+  const resultRef = useRef<HTMLDivElement>(null);
 
   const setSlot = (i: number, slot: Slot | null) => {
     setSlots((s) => s.map((x, k) => (k === i ? slot : x)));
     setResult(null);
     setSavedId(null);
+    setOpenedSaved(null);
   };
   const addSlot = () => setSlots((s) => (s.length < MAX_FILES ? [...s, null] : s));
   const removeSlot = (i: number) => {
@@ -164,6 +182,7 @@ function ComparePage() {
       );
       setResult(c);
       setSavedId(null);
+      setOpenedSaved(null);
       addAudit({
         action: "compare",
         summary: `مقارنة ${filled.length} ملفات: ${c.allSameSize ? `${c.unionBytes} بايت مختلف عن A` : "أحجام مختلفة"}`,
@@ -209,7 +228,38 @@ function ComparePage() {
       summary: `حفظ نتيجة مقارنة (${result.files.length} ملفات)`,
       fileNames: result.files.map((f) => f.name),
     });
-    toast.success("حُفظت نتيجة المقارنة في المكتبة");
+    // The displayed result is kept on screen; it can also be reopened later from the saved list.
+    toast.success("حُفظت نتيجة المقارنة — تبقى معروضة ويمكن فتحها لاحقاً من المحفوظات");
+  };
+
+  const openSaved = (c: SavedComparison) => {
+    setSlots([null, null]);
+    setResult(fromSavedComparison(c));
+    setSavedId(c.id);
+    setOpenedSaved(c);
+    setNote(c.note);
+    setTimeout(() => resultRef.current?.scrollIntoView({ block: "start", behavior: "smooth" }), 0);
+  };
+
+  const newComparison = () => {
+    setSlots([null, null]);
+    setResult(null);
+    setSavedId(null);
+    setOpenedSaved(null);
+    setNote("");
+  };
+
+  const confirmDelete = () => {
+    const c = pendingDelete;
+    if (!c) return;
+    deleteComparison(c.id);
+    addAudit({ action: "compare-delete", summary: `حذف مقارنة محفوظة (${c.files.length} ملفات)` });
+    if (openedSaved?.id === c.id || savedId === c.id) {
+      setResult(null);
+      setSavedId(null);
+      setOpenedSaved(null);
+    }
+    toast.success("حُذفت نتيجة المقارنة المحفوظة");
   };
 
   return (
@@ -291,6 +341,12 @@ function ComparePage() {
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <GitCompare className="h-4 w-4" />}
           قارن
         </Btn>
+        {(result || filled.length > 0) && (
+          <Btn variant="outline" onClick={newComparison}>
+            <RotateCcw className="h-4 w-4" />
+            مقارنة جديدة
+          </Btn>
+        )}
         {result && (
           <>
             <Btn variant="outline" onClick={exportText}>
@@ -306,105 +362,131 @@ function ComparePage() {
       </div>
 
       {result && (
-        <Card className="mt-5 p-5" data-testid="compare-result">
-          <div className="grid gap-2 text-xs">
-            {result.files.map((f, i) => (
-              <div key={i} className="rounded-lg border border-border p-2">
-                <span className="font-bold">{letter(i)}</span> · <Mono>{f.name}</Mono> ·{" "}
-                <Mono>{f.sizeBytes.toLocaleString("en")} bytes</Mono>
-                <div className="break-all text-muted-foreground">
-                  SHA-256: <Mono>{f.sha256}</Mono>
+        <div ref={resultRef} className="scroll-mt-4">
+          <Card className="mt-5 p-5" data-testid="compare-result">
+            {openedSaved && (
+              <div
+                role="status"
+                data-testid="opened-saved-banner"
+                className="mb-4 rounded-lg border border-primary/40 bg-primary/5 p-3 text-xs"
+              >
+                <div className="font-semibold">
+                  مقارنة محفوظة بتاريخ {new Date(openedSaved.createdAt).toLocaleString("ar")}
+                  {openedSaved.note ? ` — ${openedSaved.note}` : ""}
+                </div>
+                <div className="mt-1 text-muted-foreground">
+                  معروضة من السجل المحفوظ دون إعادة رفع الملفات. الملفات نفسها لا تُخزَّن مع
+                  المقارنة؛ تُحفظ أسماؤها وأحجامها وبصماتها والنتائج فقط.
+                  {openedSaved.regions.length < openedSaved.regionCount &&
+                    ` يعرض السجل أول ${openedSaved.regions.length} منطقة من ${openedSaved.regionCount}.`}
                 </div>
               </div>
-            ))}
-          </div>
-          <div className="mt-4 overflow-auto">
-            <table className="text-xs" aria-label="مصفوفة الاختلاف">
-              <caption className="pb-1 text-start text-muted-foreground">
-                بايتات مختلفة بين كل زوج (— = حجمان مختلفان)
-              </caption>
-              <thead>
-                <tr>
-                  <th className="p-1" />
-                  {result.files.map((_, j) => (
-                    <th key={j} className="p-1">
-                      {letter(j)}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {result.matrix.map((row, i) => (
-                  <tr key={i}>
-                    <th className="p-1">{letter(i)}</th>
-                    {row.map((v, j) => (
-                      <td key={j} className="border border-border p-1 text-center">
-                        <Mono>{i === j ? "·" : v < 0 ? "—" : v.toLocaleString("en")}</Mono>
-                      </td>
+            )}
+            <div className="grid gap-2 text-xs">
+              {result.files.map((f, i) => (
+                <div key={i} className="rounded-lg border border-border p-2">
+                  <span className="font-bold">{letter(i)}</span> · <Mono>{f.name}</Mono> ·{" "}
+                  <Mono>{f.sizeBytes.toLocaleString("en")} bytes</Mono>
+                  <div className="break-all text-muted-foreground">
+                    SHA-256: <Mono>{f.sha256}</Mono>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="mt-4 overflow-auto">
+              <table className="text-xs" aria-label="مصفوفة الاختلاف">
+                <caption className="pb-1 text-start text-muted-foreground">
+                  بايتات مختلفة بين كل زوج (— = حجمان مختلفان)
+                </caption>
+                <thead>
+                  <tr>
+                    <th className="p-1" />
+                    {result.files.map((_, j) => (
+                      <th key={j} className="p-1">
+                        {letter(j)}
+                      </th>
                     ))}
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {!result.allSameSize ? (
-            <p className="mt-3 text-sm text-destructive">
-              الأحجام مختلفة — لا تُجرى مقارنة بالإزاحة.
-            </p>
-          ) : (
-            <>
-              <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
-                <div>
-                  <dt className="text-xs text-muted-foreground">بايتات تختلف عن A (اتحاد)</dt>
-                  <dd>
-                    <Mono className="text-lg font-bold">
-                      {result.unionBytes.toLocaleString("en")}
-                    </Mono>
-                  </dd>
+                </thead>
+                <tbody>
+                  {result.matrix.map((row, i) => (
+                    <tr key={i}>
+                      <th className="p-1">{letter(i)}</th>
+                      {row.map((v, j) => (
+                        <td key={j} className="border border-border p-1 text-center">
+                          <Mono>{i === j ? "·" : v < 0 ? "—" : v.toLocaleString("en")}</Mono>
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {!result.allSameSize ? (
+              <p className="mt-3 text-sm text-destructive">
+                الأحجام مختلفة — لا تُجرى مقارنة بالإزاحة.
+              </p>
+            ) : (
+              <>
+                <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
+                  <div>
+                    <dt className="text-xs text-muted-foreground">بايتات تختلف عن A (اتحاد)</dt>
+                    <dd>
+                      <Mono className="text-lg font-bold">
+                        {result.unionBytes < 0
+                          ? "غير محفوظ"
+                          : result.unionBytes.toLocaleString("en")}
+                      </Mono>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">نسبة الاختلاف</dt>
+                    <dd>
+                      <Mono className="text-lg font-bold">
+                        {result.unionPercent < 0 ? "غير محفوظ" : formatPercent(result.unionPercent)}
+                      </Mono>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">عدد المناطق</dt>
+                    <dd>
+                      <Mono className="text-lg font-bold">{result.regionCount}</Mono>
+                    </dd>
+                  </div>
+                </dl>
+                {!result.classified && (
+                  <p className="my-3 rounded-lg bg-muted p-2 text-xs text-muted-foreground">
+                    المناطق غير مصنّفة إلى هوية/معايرة لعدم وجود ملف قواعد واحد موثّق ينطبق على كل
+                    الملفات. لا تُفسَّر وظيفة أي منطقة دون تعريف موثوق.
+                  </p>
+                )}
+                <div className="mt-4">
+                  <MultiHexDiff
+                    regions={result.regions}
+                    regionCount={result.regionCount}
+                    fileLetters={result.files.map((_, i) => letter(i))}
+                  />
                 </div>
-                <div>
-                  <dt className="text-xs text-muted-foreground">نسبة الاختلاف</dt>
-                  <dd>
-                    <Mono className="text-lg font-bold">{formatPercent(result.unionPercent)}</Mono>
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-muted-foreground">عدد المناطق</dt>
-                  <dd>
-                    <Mono className="text-lg font-bold">{result.regionCount}</Mono>
-                  </dd>
-                </div>
-              </dl>
-              {!result.classified && (
-                <p className="my-3 rounded-lg bg-muted p-2 text-xs text-muted-foreground">
-                  المناطق غير مصنّفة إلى هوية/معايرة لعدم وجود ملف قواعد واحد موثّق ينطبق على كل
-                  الملفات. لا تُفسَّر وظيفة أي منطقة دون تعريف موثوق.
-                </p>
-              )}
-              <div className="mt-4">
-                <MultiHexDiff
-                  regions={result.regions}
-                  regionCount={result.regionCount}
-                  fileLetters={result.files.map((_, i) => letter(i))}
-                />
+              </>
+            )}
+            {!openedSaved && (
+              <div className="mt-5 flex flex-wrap items-end gap-3 border-t border-border pt-4">
+                <Field label="ملاحظة للحفظ (اختياري)">
+                  <input
+                    className={inputCls}
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    maxLength={300}
+                  />
+                </Field>
+                <Btn variant="outline" disabled={savedId !== null} onClick={save}>
+                  <Save className="h-4 w-4" />
+                  {savedId ? "محفوظة" : "حفظ في المكتبة"}
+                </Btn>
               </div>
-            </>
-          )}
-          <div className="mt-5 flex flex-wrap items-end gap-3 border-t border-border pt-4">
-            <Field label="ملاحظة للحفظ (اختياري)">
-              <input
-                className={inputCls}
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                maxLength={300}
-              />
-            </Field>
-            <Btn variant="outline" disabled={savedId !== null} onClick={save}>
-              <Save className="h-4 w-4" />
-              {savedId ? "محفوظة" : "حفظ في المكتبة"}
-            </Btn>
-          </div>
-        </Card>
+            )}
+          </Card>
+        </div>
       )}
 
       {comparisons.length > 0 && (
@@ -414,39 +496,52 @@ function ComparePage() {
             {comparisons.map((c) => (
               <li
                 key={c.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-2"
+                data-testid="saved-item"
+                className={
+                  "flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2 " +
+                  (openedSaved?.id === c.id ? "border-primary bg-primary/5" : "border-border")
+                }
               >
-                <div>
+                <button
+                  type="button"
+                  className="min-w-0 flex-1 cursor-pointer text-start hover:underline"
+                  onClick={() => openSaved(c)}
+                  aria-label={`فتح المقارنة المحفوظة بتاريخ ${new Date(c.createdAt).toLocaleString("ar")}`}
+                >
                   <div>
                     {new Date(c.createdAt).toLocaleString("ar")} · {c.files.length} ملفات ·{" "}
                     {c.regionCount < 0 ? "أحجام مختلفة" : `${c.regionCount} منطقة`}
                   </div>
-                  <div className="text-muted-foreground">
+                  <div className="truncate text-muted-foreground">
                     {c.files.map((f) => f.name).join(" ، ")}
                     {c.note ? ` — ${c.note}` : ""}
                   </div>
+                </button>
+                <div className="flex gap-1">
+                  <Btn variant="outline" className="px-2 py-1" onClick={() => openSaved(c)}>
+                    <FolderOpen className="h-4 w-4" />
+                    فتح
+                  </Btn>
+                  <Btn
+                    variant="ghost"
+                    className="px-2 py-1"
+                    aria-label="حذف المقارنة المحفوظة"
+                    onClick={() => setPendingDelete(c)}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Btn>
                 </div>
-                <Btn
-                  variant="ghost"
-                  className="px-2 py-1"
-                  aria-label="حذف المقارنة المحفوظة"
-                  onClick={() => {
-                    if (!window.confirm("حذف نتيجة المقارنة المحفوظة؟ (لا يمس أي ملف بايني)"))
-                      return;
-                    deleteComparison(c.id);
-                    addAudit({
-                      action: "compare-delete",
-                      summary: `حذف مقارنة محفوظة (${c.files.length} ملفات)`,
-                    });
-                  }}
-                >
-                  <Trash2 className="h-4 w-4" />
-                </Btn>
               </li>
             ))}
           </ul>
         </Card>
       )}
+      <ConfirmModal
+        open={pendingDelete !== null}
+        onClose={() => setPendingDelete(null)}
+        onConfirm={confirmDelete}
+        text="حذف نتيجة المقارنة المحفوظة نهائياً؟ لا يمس ذلك أي ملف في المكتبة."
+      />
     </>
   );
 }

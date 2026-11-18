@@ -3,7 +3,7 @@
  * Classifies each differing region against a processing profile's regions WHEN one is supplied —
  * otherwise regions are reported as "unknown" rather than guessed.
  */
-import type { ByteRange, ProcessingProfile } from "./ecuTypes";
+import type { SavedComparison, ByteRange, ProcessingProfile } from "./ecuTypes";
 import { computeDiff, sha256Hex } from "./ecuProcessingEngine";
 
 export type RegionZone = "identity" | "calibration" | "unknown";
@@ -327,7 +327,7 @@ export function toSavedComparison(
   id: string,
   note: string,
   cap = 500,
-): import("./ecuTypes").SavedComparison {
+): SavedComparison {
   return {
     id,
     createdAt: new Date().toISOString(),
@@ -336,11 +336,44 @@ export function toSavedComparison(
     matrix: m.matrix,
     regionCount: m.regionCount,
     classified: m.classified,
+    allSameSize: m.allSameSize,
+    unionBytes: m.unionBytes,
+    unionPercent: m.unionPercent,
     regions: m.regions.slice(0, cap).map((r) => ({
       offset: r.offset,
       length: r.length,
+      zone: r.zone,
       zoneLabel: r.zoneLabel,
       values: r.values.map((v) => v.slice(0, 128)),
+      differing: r.differing,
+    })),
+  };
+}
+
+/**
+ * Rebuilds a displayable comparison from a saved record — no file bytes needed. Fields missing from
+ * records saved by older versions are derived from what was stored (sizes, stored hex) or marked
+ * unavailable (-1); nothing is invented.
+ */
+export function fromSavedComparison(c: SavedComparison): MultiComparison {
+  const allSameSize =
+    c.allSameSize ??
+    (c.regionCount >= 0 && c.files.every((f) => f.sizeBytes === c.files[0]?.sizeBytes));
+  return {
+    files: c.files.map((f) => ({ ...f, identifiers: [...f.identifiers] })),
+    allSameSize,
+    matrix: c.matrix.map((r) => [...r]),
+    regionCount: c.regionCount,
+    classified: c.classified,
+    unionBytes: c.unionBytes ?? -1,
+    unionPercent: c.unionPercent ?? -1,
+    regions: c.regions.map((r) => ({
+      offset: r.offset,
+      length: r.length,
+      zone: r.zone ?? "unknown",
+      zoneLabel: r.zoneLabel,
+      values: [...r.values],
+      differing: r.differing ?? r.values.flatMap((v, i) => (i > 0 && v !== r.values[0] ? [i] : [])),
     })),
   };
 }
