@@ -33,7 +33,10 @@ describe("identifier extraction with provenance", () => {
   });
 
   it("raises ECU-code confidence to high only when it matches a known type", () => {
-    const d = build([{ at: 0x40, text: "\0EDC17_C57\0" }, { at: 0x200, text: "\0SOMEOTHER99\0" }]);
+    const d = build([
+      { at: 0x40, text: "\0EDC17_C57\0" },
+      { at: 0x200, text: "\0SOMEOTHER99\0" },
+    ]);
     const ids = extractIdentifiers("x.bin", d, ecus);
     const ecu = ids.find((i) => i.kind === "ecu-code" && i.value.includes("C57"));
     expect(ecu?.confidence).toBe("high");
@@ -62,8 +65,12 @@ describe("identifier extraction with provenance", () => {
       { at: 0x100, text: "\0" + "10SW0196141200G00I" + "\0" },
       { at: 0x800, text: "\0" + "10SW0151551200G00I" + "\0" },
     ]);
-    const sws = extractIdentifiers("x.bin", d, ecus).filter((i) => i.kind === "software" && i.source !== "file-name");
-    expect(new Set(sws.map((s) => s.value))).toEqual(new Set(["10SW0196141200G00I", "10SW0151551200G00I"]));
+    const sws = extractIdentifiers("x.bin", d, ecus).filter(
+      (i) => i.kind === "software" && i.source !== "file-name",
+    );
+    expect(new Set(sws.map((s) => s.value))).toEqual(
+      new Set(["10SW0196141200G00I", "10SW0151551200G00I"]),
+    );
     expect(sws.every((s) => typeof s.offset === "number")).toBe(true);
   });
 

@@ -8,14 +8,65 @@
  */
 import type { ByteRange, ChecksumAlgorithm, ChecksumRule } from "./ecuTypes";
 
-export const CHECKSUM_ALGORITHMS: Record<ChecksumAlgorithm, { label: string; size: 1 | 2 | 4; word: 1 | 2 | 4; strength: "weak" | "medium" | "strong"; doc: string }> = {
-  "crc32": { label: "CRC-32 (IEEE 802.3)", size: 4, word: 1, strength: "strong", doc: "poly 0x04C11DB7 reflected, init 0xFFFFFFFF, xorout 0xFFFFFFFF" },
-  "crc16-ccitt": { label: "CRC-16/CCITT-FALSE", size: 2, word: 1, strength: "medium", doc: "poly 0x1021, init 0xFFFF, no reflection, xorout 0" },
-  "sum8": { label: "Sum of bytes (8-bit)", size: 1, word: 1, strength: "weak", doc: "sum of bytes mod 2^8" },
-  "sum16-be": { label: "Sum of 16-bit words (BE)", size: 2, word: 2, strength: "weak", doc: "sum of big-endian 16-bit words mod 2^16" },
-  "sum16-le": { label: "Sum of 16-bit words (LE)", size: 2, word: 2, strength: "weak", doc: "sum of little-endian 16-bit words mod 2^16" },
-  "sum32-be": { label: "Sum of 32-bit words (BE)", size: 4, word: 4, strength: "medium", doc: "sum of big-endian 32-bit words mod 2^32" },
-  "sum32-le": { label: "Sum of 32-bit words (LE)", size: 4, word: 4, strength: "medium", doc: "sum of little-endian 32-bit words mod 2^32" },
+export const CHECKSUM_ALGORITHMS: Record<
+  ChecksumAlgorithm,
+  {
+    label: string;
+    size: 1 | 2 | 4;
+    word: 1 | 2 | 4;
+    strength: "weak" | "medium" | "strong";
+    doc: string;
+  }
+> = {
+  crc32: {
+    label: "CRC-32 (IEEE 802.3)",
+    size: 4,
+    word: 1,
+    strength: "strong",
+    doc: "poly 0x04C11DB7 reflected, init 0xFFFFFFFF, xorout 0xFFFFFFFF",
+  },
+  "crc16-ccitt": {
+    label: "CRC-16/CCITT-FALSE",
+    size: 2,
+    word: 1,
+    strength: "medium",
+    doc: "poly 0x1021, init 0xFFFF, no reflection, xorout 0",
+  },
+  sum8: {
+    label: "Sum of bytes (8-bit)",
+    size: 1,
+    word: 1,
+    strength: "weak",
+    doc: "sum of bytes mod 2^8",
+  },
+  "sum16-be": {
+    label: "Sum of 16-bit words (BE)",
+    size: 2,
+    word: 2,
+    strength: "weak",
+    doc: "sum of big-endian 16-bit words mod 2^16",
+  },
+  "sum16-le": {
+    label: "Sum of 16-bit words (LE)",
+    size: 2,
+    word: 2,
+    strength: "weak",
+    doc: "sum of little-endian 16-bit words mod 2^16",
+  },
+  "sum32-be": {
+    label: "Sum of 32-bit words (BE)",
+    size: 4,
+    word: 4,
+    strength: "medium",
+    doc: "sum of big-endian 32-bit words mod 2^32",
+  },
+  "sum32-le": {
+    label: "Sum of 32-bit words (LE)",
+    size: 4,
+    word: 4,
+    strength: "medium",
+    doc: "sum of little-endian 32-bit words mod 2^32",
+  },
 };
 
 const MASK = { 1: 0xff, 2: 0xffff, 4: 0xffffffff } as const;
@@ -36,16 +87,18 @@ function crc32TableGet(): Uint32Array {
 function crc32(data: Uint8Array, ranges: ByteRange[]): number {
   const t = crc32TableGet();
   let c = 0xffffffff;
-  for (const r of ranges) for (let i = r.start; i < r.end; i++) c = (t[(c ^ (data[i] ?? 0)) & 0xff] ?? 0) ^ (c >>> 8);
+  for (const r of ranges)
+    for (let i = r.start; i < r.end; i++) c = (t[(c ^ (data[i] ?? 0)) & 0xff] ?? 0) ^ (c >>> 8);
   return (c ^ 0xffffffff) >>> 0;
 }
 
 function crc16ccitt(data: Uint8Array, ranges: ByteRange[]): number {
   let c = 0xffff;
-  for (const r of ranges) for (let i = r.start; i < r.end; i++) {
-    c ^= (data[i] ?? 0) << 8;
-    for (let k = 0; k < 8; k++) c = c & 0x8000 ? ((c << 1) ^ 0x1021) & 0xffff : (c << 1) & 0xffff;
-  }
+  for (const r of ranges)
+    for (let i = r.start; i < r.end; i++) {
+      c ^= (data[i] ?? 0) << 8;
+      for (let k = 0; k < 8; k++) c = c & 0x8000 ? ((c << 1) ^ 0x1021) & 0xffff : (c << 1) & 0xffff;
+    }
   return c;
 }
 
@@ -53,12 +106,19 @@ function readWord(data: Uint8Array, i: number, size: 1 | 2 | 4, endian: "be" | "
   const b = (k: number) => data[i + k] ?? 0;
   if (size === 1) return b(0);
   if (size === 2) return endian === "be" ? (b(0) << 8) | b(1) : (b(1) << 8) | b(0);
-  return endian === "be" ? ((b(0) << 24) | (b(1) << 16) | (b(2) << 8) | b(3)) >>> 0 : ((b(3) << 24) | (b(2) << 16) | (b(1) << 8) | b(0)) >>> 0;
+  return endian === "be"
+    ? ((b(0) << 24) | (b(1) << 16) | (b(2) << 8) | b(3)) >>> 0
+    : ((b(3) << 24) | (b(2) << 16) | (b(1) << 8) | b(0)) >>> 0;
 }
 
 function sum(data: Uint8Array, ranges: ByteRange[], word: 1 | 2 | 4, endian: "be" | "le"): number {
   let s = 0;
-  for (const r of ranges) for (let i = r.start; i < r.end; i += word) s = word === 4 ? (s + readWord(data, i, 4, endian)) >>> 0 : (s + readWord(data, i, word, endian)) & MASK[word];
+  for (const r of ranges)
+    for (let i = r.start; i < r.end; i += word)
+      s =
+        word === 4
+          ? (s + readWord(data, i, 4, endian)) >>> 0
+          : (s + readWord(data, i, word, endian)) & MASK[word];
   return s;
 }
 
@@ -74,10 +134,13 @@ export function storeRange(rule: ChecksumRule): ByteRange {
 export function computeChecksum(rule: ChecksumRule, data: Uint8Array): number {
   const alg = CHECKSUM_ALGORITHMS[rule.algorithm];
   const raw =
-    rule.algorithm === "crc32" ? crc32(data, rule.ranges)
-    : rule.algorithm === "crc16-ccitt" ? crc16ccitt(data, rule.ranges)
-    : rule.algorithm === "sum8" ? sum(data, rule.ranges, 1, "be")
-    : sum(data, rule.ranges, alg.word, rule.algorithm.endsWith("-le") ? "le" : "be");
+    rule.algorithm === "crc32"
+      ? crc32(data, rule.ranges)
+      : rule.algorithm === "crc16-ccitt"
+        ? crc16ccitt(data, rule.ranges)
+        : rule.algorithm === "sum8"
+          ? sum(data, rule.ranges, 1, "be")
+          : sum(data, rule.ranges, alg.word, rule.algorithm.endsWith("-le") ? "le" : "be");
   const mask = MASK[alg.size];
   if (rule.complement === "ones") return (~raw & mask) >>> 0;
   if (rule.complement === "twos") return ((~raw + 1) & mask) >>> 0;
@@ -106,19 +169,37 @@ export function validateRuleShape(rule: ChecksumRule, fileSize: number): string[
   if (!alg) return [`خوارزمية غير معروفة: ${String(rule.algorithm)}`];
   if (!rule.ranges.length) errors.push("لا توجد نطاقات يغطيها Checksum");
   for (const r of rule.ranges) {
-    if (!Number.isSafeInteger(r.start) || !Number.isSafeInteger(r.end) || r.start < 0 || r.end > fileSize || r.start >= r.end) errors.push(`نطاق غير صالح 0x${r.start.toString(16)}–0x${r.end.toString(16)}`);
-    else if ((r.end - r.start) % alg.word !== 0) errors.push(`طول النطاق 0x${r.start.toString(16)} ليس من مضاعفات ${alg.word} بايت`);
+    if (
+      !Number.isSafeInteger(r.start) ||
+      !Number.isSafeInteger(r.end) ||
+      r.start < 0 ||
+      r.end > fileSize ||
+      r.start >= r.end
+    )
+      errors.push(`نطاق غير صالح 0x${r.start.toString(16)}–0x${r.end.toString(16)}`);
+    else if ((r.end - r.start) % alg.word !== 0)
+      errors.push(`طول النطاق 0x${r.start.toString(16)} ليس من مضاعفات ${alg.word} بايت`);
   }
   const st = storeRange(rule);
-  if (!Number.isSafeInteger(rule.storeOffset) || st.start < 0 || st.end > fileSize) errors.push("موضع تخزين Checksum خارج الملف");
-  else if (rule.ranges.some((r) => overlaps(r, st))) errors.push("موضع تخزين Checksum يقع داخل النطاق الذي يغطيه — غير مدعوم");
+  if (!Number.isSafeInteger(rule.storeOffset) || st.start < 0 || st.end > fileSize)
+    errors.push("موضع تخزين Checksum خارج الملف");
+  else if (rule.ranges.some((r) => overlaps(r, st)))
+    errors.push("موضع تخزين Checksum يقع داخل النطاق الذي يغطيه — غير مدعوم");
   return errors;
 }
 
-export function verifyRule(rule: ChecksumRule, data: Uint8Array): { ok: boolean; computed: number; stored: number } {
+export function verifyRule(
+  rule: ChecksumRule,
+  data: Uint8Array,
+): { ok: boolean; computed: number; stored: number } {
   const computed = computeChecksum(rule, data);
   const stored = readStoredChecksum(rule, data);
   return { ok: computed === stored, computed, stored };
 }
 
-export const hex = (v: number, size: number) => "0x" + v.toString(16).toUpperCase().padStart(size * 2, "0");
+export const hex = (v: number, size: number) =>
+  "0x" +
+  v
+    .toString(16)
+    .toUpperCase()
+    .padStart(size * 2, "0");

@@ -17,12 +17,38 @@ function synth(sw: string, code = "EDC17_C57", mcu = true): Uint8Array {
   return d;
 }
 
-const status = (r: ReturnType<typeof evaluateCompatibility>, id: string) => r.levels.find((l) => l.id === id)?.status;
+const status = (r: ReturnType<typeof evaluateCompatibility>, id: string) =>
+  r.levels.find((l) => l.id === id)?.status;
 
 async function base(over: Partial<CompatInput> = {}): Promise<CompatInput> {
   const ref = synth("10SW019614");
-  const rec: SoftwareRecord = { id: "r", softwareNumber: "10SW019614", ecuTypeId: ecu.id, notes: "", createdAt: "", original: { fileName: "ref.bin", sizeBytes: SIZE, sha256: await sha256Hex(ref), uploadedAt: "", hasData: true, immutable: true }, modified: null };
-  return { input: synth("10SW019614"), inputName: "new.bin", reference: ref, referenceMeta: rec.original, record: rec, ecu, profiles: [], intentTag: "inspection", ...over };
+  const rec: SoftwareRecord = {
+    id: "r",
+    softwareNumber: "10SW019614",
+    ecuTypeId: ecu.id,
+    notes: "",
+    createdAt: "",
+    original: {
+      fileName: "ref.bin",
+      sizeBytes: SIZE,
+      sha256: await sha256Hex(ref),
+      uploadedAt: "",
+      hasData: true,
+      immutable: true,
+    },
+    modified: null,
+  };
+  return {
+    input: synth("10SW019614"),
+    inputName: "new.bin",
+    reference: ref,
+    referenceMeta: rec.original,
+    record: rec,
+    ecu,
+    profiles: [],
+    intentTag: "inspection",
+    ...over,
+  };
 }
 
 describe("compatibility engine (separate from comparison)", () => {
@@ -56,7 +82,9 @@ describe("compatibility engine (separate from comparison)", () => {
   });
 
   it("rejects on size mismatch (gating)", async () => {
-    const r = evaluateCompatibility(await base({ input: buildTestBinary("EDC17C57", "10SW019614", 32 * 1024) }));
+    const r = evaluateCompatibility(
+      await base({ input: buildTestBinary("EDC17C57", "10SW019614", 32 * 1024) }),
+    );
     expect(status(r, "size")).toBe("fail");
     expect(r.verdict).toBe("rejected");
   });
@@ -69,7 +97,8 @@ describe("compatibility engine (separate from comparison)", () => {
   });
 
   it("missing ECU code in content is 'unknown' on the gate, not a silent pass", async () => {
-    const d = new Uint8Array(SIZE).fill(0xff); d.set(enc("\x00SW:10SW019614\x0010SW019614\x00"), 0x100);
+    const d = new Uint8Array(SIZE).fill(0xff);
+    d.set(enc("\x00SW:10SW019614\x0010SW019614\x00"), 0x100);
     const r = evaluateCompatibility(await base({ input: d }));
     expect(status(r, "ecu")).toBe("unknown");
     expect(["conditional", "unknown", "rejected"]).toContain(r.verdict); // never "compatible"
@@ -78,8 +107,31 @@ describe("compatibility engine (separate from comparison)", () => {
 
   it("calibration content differing from the reference inside profile maps fails (gating)", async () => {
     const ref = synth("10SW019614");
-    const input = new Uint8Array(ref); input[0x4100] = (input[0x4100] ?? 0) ^ 0xff;
-    const prof: ProcessingProfile = { id: "p", name: "t", ecuTypeId: ecu.id, softwareNumbers: ["10SW019614"], source: "doc", calibrationRegions: [{ id: "c", label: "map", start: 0x4000, end: 0x5000 }], identityRegions: [], checksumRules: [{ id: "k", label: "crc", algorithm: "crc32", ranges: [{ start: 0, end: 0x3000 }], storeOffset: 0x3000, storeEndian: "be", complement: "none" }], notes: "", createdAt: "", updatedAt: "" };
+    const input = new Uint8Array(ref);
+    input[0x4100] = (input[0x4100] ?? 0) ^ 0xff;
+    const prof: ProcessingProfile = {
+      id: "p",
+      name: "t",
+      ecuTypeId: ecu.id,
+      softwareNumbers: ["10SW019614"],
+      source: "doc",
+      calibrationRegions: [{ id: "c", label: "map", start: 0x4000, end: 0x5000 }],
+      identityRegions: [],
+      checksumRules: [
+        {
+          id: "k",
+          label: "crc",
+          algorithm: "crc32",
+          ranges: [{ start: 0, end: 0x3000 }],
+          storeOffset: 0x3000,
+          storeEndian: "be",
+          complement: "none",
+        },
+      ],
+      notes: "",
+      createdAt: "",
+      updatedAt: "",
+    };
     const b = await base({ input, reference: ref, profiles: [prof] });
     const r = evaluateCompatibility(b);
     expect(status(r, "calibration-regions")).toBe("fail");

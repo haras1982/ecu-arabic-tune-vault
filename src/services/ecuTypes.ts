@@ -1,5 +1,12 @@
 /** Common manufacturers offered as suggestions; any non-empty name may be entered from the UI. */
-export const KNOWN_MANUFACTURERS = ["Bosch", "Continental", "Delphi", "Marelli", "Siemens", "Denso"] as const;
+export const KNOWN_MANUFACTURERS = [
+  "Bosch",
+  "Continental",
+  "Delphi",
+  "Marelli",
+  "Siemens",
+  "Denso",
+] as const;
 export type Manufacturer = string;
 
 export interface EcuType {
@@ -22,7 +29,8 @@ export interface BinFileMeta {
 
 /* ---------- Identifier extraction (content-based, with provenance) ---------- */
 
-export type IdentifierKind = "software" | "ecu-code" | "mcu" | "hardware" | "calibration" | "vag-sw" | "unknown-label";
+export type IdentifierKind =
+  "software" | "ecu-code" | "mcu" | "hardware" | "calibration" | "vag-sw" | "unknown-label";
 /** How the value was found. "file-name" is never sufficient for compatibility on its own. */
 export type IdentifierSource = "content-string" | "content-pattern" | "file-name";
 /** Confidence that the value means what `kind` says. */
@@ -62,6 +70,10 @@ export interface SoftwareRecord {
   modified: (BinFileMeta & { tag: string }) | null;
   notes: string;
   createdAt: string;
+  /** Hardware IDs typed by the user (not extracted from content). Shown as user-provided. */
+  hardwareIds?: string[];
+  /** Calibration IDs typed by the user (not extracted from content). Shown as user-provided. */
+  calibrationIds?: string[];
   comparison?: BinaryComparison;
   /** Additional reference/similar/unknown files kept under this software, never auto-merged or treated as compatible. */
   references?: ReferenceFile[];
@@ -70,7 +82,8 @@ export interface SoftwareRecord {
 }
 
 /** Explicit, user-assigned status of a stored file. Never inferred from the file name. */
-export type FileStatus = "original_verified" | "modified_verified" | "reference" | "similar" | "unknown";
+export type FileStatus =
+  "original_verified" | "modified_verified" | "reference" | "similar" | "unknown";
 
 export const FILE_STATUS_LABELS: Record<FileStatus, string> = {
   original_verified: "أصلي موثّق",
@@ -92,6 +105,8 @@ export interface ReferenceFile {
   notes: string;
   addedAt: string;
   hasData: boolean;
+  /** 1-based sequence among the files attached under the same software (assigned on add). */
+  version?: number;
   identifiers?: ExtractedIdentifier[];
 }
 
@@ -109,12 +124,19 @@ export interface BinaryComparison {
 /* ---------- Processing profiles (data entered from the UI, no code changes needed) ---------- */
 
 /** Half-open byte range [start, end). */
-export interface ByteRange { start: number; end: number }
+export interface ByteRange {
+  start: number;
+  end: number;
+}
 
-export interface NamedRange extends ByteRange { id: string; label: string }
+export interface NamedRange extends ByteRange {
+  id: string;
+  label: string;
+}
 
 /** Generic, publicly documented algorithms only. Whether an ECU uses one is proven per profile by self-test on real reference files. */
-export type ChecksumAlgorithm = "crc32" | "crc16-ccitt" | "sum8" | "sum16-be" | "sum16-le" | "sum32-be" | "sum32-le";
+export type ChecksumAlgorithm =
+  "crc32" | "crc16-ccitt" | "sum8" | "sum16-be" | "sum16-le" | "sum32-be" | "sum32-le";
 export type ChecksumComplement = "none" | "ones" | "twos";
 
 export interface ChecksumRule {
@@ -129,6 +151,21 @@ export interface ChecksumRule {
   complement: ChecksumComplement;
 }
 
+/**
+ * A documented location of a hardware or calibration identifier inside the file. Only ever defined by the
+ * user from a documented source — the engine never guesses where such an ID lives.
+ */
+export interface IdentityField {
+  id: string;
+  kind: "hardware" | "calibration";
+  label: string;
+  offset: number;
+  length: number;
+  encoding: "ascii" | "hex";
+  /** Where this location is documented (required). */
+  source: string;
+}
+
 export interface ProcessingProfile {
   id: string;
   name: string;
@@ -141,6 +178,8 @@ export interface ProcessingProfile {
   identityRegions: NamedRange[];
   /** Applied in order; a later rule may cover an earlier rule's stored value. */
   checksumRules: ChecksumRule[];
+  /** Documented hardware/calibration ID locations. Without them those compatibility levels stay "unknown". */
+  identityFields?: IdentityField[];
   /** Where the definitions come from (map pack / A2L / documentation reference). */
   source: string;
   notes: string;
@@ -149,7 +188,12 @@ export interface ProcessingProfile {
 }
 
 export type CheckStatus = "pass" | "fail" | "info";
-export interface TransferCheck { id: string; label: string; status: CheckStatus; detail: string }
+export interface TransferCheck {
+  id: string;
+  label: string;
+  status: CheckStatus;
+  detail: string;
+}
 
 export interface OperationAudit {
   stage: "inspection" | "processing";
@@ -221,7 +265,6 @@ export type MatchOutcome =
   | { kind: "B"; analysis: BinAnalysis; softwareNumber: string | null; ecuCode: string | null }
   | { kind: "C"; analysis: BinAnalysis; reasons: string[]; record?: SoftwareRecord; ecu?: EcuType };
 
-
 /* ---------- Compatibility engine (separate from comparison) ---------- */
 
 export type CompatVerdict = "compatible" | "conditional" | "rejected" | "unknown";
@@ -253,9 +296,21 @@ export interface CompatResult {
 /* ---------- Audit log ---------- */
 
 export type AuditAction =
-  | "upload" | "analyze" | "compare" | "compatibility" | "reject"
-  | "rule-create" | "rule-update" | "rule-delete"
-  | "process-start" | "process-reject" | "process-success" | "download";
+  | "upload"
+  | "analyze"
+  | "compare"
+  | "compatibility"
+  | "reject"
+  | "rule-create"
+  | "rule-update"
+  | "rule-delete"
+  | "process-start"
+  | "process-reject"
+  | "process-success"
+  | "download"
+  | "compare-save"
+  | "compare-delete"
+  | "library-update";
 
 export interface AuditEntry {
   id: string;
@@ -269,4 +324,24 @@ export interface AuditEntry {
   sha256?: string[];
   /** Verdict/result string when relevant. */
   outcome?: string;
+}
+
+/** A comparison result kept in the library (summary + capped region list; never the raw files). */
+export interface SavedComparison {
+  id: string;
+  createdAt: string;
+  note: string;
+  files: {
+    name: string;
+    sha256: string;
+    sizeBytes: number;
+    /** "kind:value@offset" strings for content-derived identifiers only. */
+    identifiers: string[];
+  }[];
+  /** Differing-byte counts between each pair of files (-1 when sizes differ). */
+  matrix: number[][];
+  regionCount: number;
+  classified: boolean;
+  /** Capped; hex truncated per value. */
+  regions: { offset: number; length: number; zoneLabel: string; values: string[] }[];
 }

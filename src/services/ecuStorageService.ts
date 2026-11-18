@@ -3,7 +3,14 @@
  * and written through to IndexedDB so uploaded originals/modified files survive reloads.
  * Replace this module (same interface) with a SQLite/Electron backend later without touching UI code.
  */
-import type { AuditEntry, EcuType, ProcessingLog, ProcessingProfile, SoftwareRecord } from "./ecuTypes";
+import type {
+  AuditEntry,
+  SavedComparison,
+  EcuType,
+  ProcessingLog,
+  ProcessingProfile,
+  SoftwareRecord,
+} from "./ecuTypes";
 
 export interface EcuDatabase {
   ecuTypes: EcuType[];
@@ -13,6 +20,8 @@ export interface EcuDatabase {
   profiles: ProcessingProfile[];
   /** Audit trail; older saved databases get an empty list. */
   audit: AuditEntry[];
+  /** Saved comparison results; older saved databases get an empty list. */
+  comparisons: SavedComparison[];
 }
 
 export interface EcuStorageService {
@@ -45,13 +54,21 @@ let idbPromise: Promise<IDBDatabase | null> | null = null;
 function openIdb(): Promise<IDBDatabase | null> {
   if (idbPromise) return idbPromise;
   idbPromise = new Promise((resolve) => {
-    if (typeof indexedDB === "undefined") { resolve(null); return; }
+    if (typeof indexedDB === "undefined") {
+      resolve(null);
+      return;
+    }
     try {
       const req = indexedDB.open(IDB_NAME, 1);
-      req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains(IDB_STORE)) req.result.createObjectStore(IDB_STORE); };
+      req.onupgradeneeded = () => {
+        if (!req.result.objectStoreNames.contains(IDB_STORE))
+          req.result.createObjectStore(IDB_STORE);
+      };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => resolve(null);
-    } catch { resolve(null); }
+    } catch {
+      resolve(null);
+    }
   });
   return idbPromise;
 }
@@ -62,8 +79,13 @@ function idbTx(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => void, wh
     try {
       const tx = idb.transaction(IDB_STORE, mode);
       fn(tx.objectStore(IDB_STORE));
-      tx.onerror = () => persistErrorCb(`تعذر ${what} في التخزين الدائم: ${tx.error?.message ?? "خطأ غير معروف"} — الملف متاح في هذه الجلسة فقط.`);
-    } catch (e) { persistErrorCb(`تعذر ${what} في التخزين الدائم: ${(e as Error).message}`); }
+      tx.onerror = () =>
+        persistErrorCb(
+          `تعذر ${what} في التخزين الدائم: ${tx.error?.message ?? "خطأ غير معروف"} — الملف متاح في هذه الجلسة فقط.`,
+        );
+    } catch (e) {
+      persistErrorCb(`تعذر ${what} في التخزين الدائم: ${(e as Error).message}`);
+    }
   });
 }
 
@@ -77,34 +99,104 @@ const LEGACY_SAMPLE_SOFTWARE: Record<string, string> = {
   "sw-4": "e4b7a1d8c5f2e9b6a3d0c7f4e1b8a5d2c9f6e3b0a7d4c1f8e5b2a9d6c3f0e7b4",
   "sw-5": "a9d6c3f0e7b4a1d8c5f2e9b6a3d0c7f4e1b8a5d2c9f6e3b0a7d4c1f8e5b2a9d6",
 };
-const LEGACY_SAMPLE_LOGS: Record<string, string> = { "log-1": "golf7_read.bin", "log-2": "a4_b9_full.bin", "log-3": "308_partial.bin", "log-4": "unknown_dump.bin" };
+const LEGACY_SAMPLE_LOGS: Record<string, string> = {
+  "log-1": "golf7_read.bin",
+  "log-2": "a4_b9_full.bin",
+  "log-3": "308_partial.bin",
+  "log-4": "unknown_dump.bin",
+};
 
 /** Non-destructive: only adds `sample: true` to untouched legacy seed entries. */
 export function flagLegacySamples(db: EcuDatabase): EcuDatabase {
   return {
     ...db,
-    software: db.software.map((s) => (!s.sample && LEGACY_SAMPLE_SOFTWARE[s.id] && s.original?.sha256 === LEGACY_SAMPLE_SOFTWARE[s.id] ? { ...s, sample: true as const } : s)),
-    logs: db.logs.map((l) => (!l.sample && LEGACY_SAMPLE_LOGS[l.id] === l.fileName && !l.audit ? { ...l, sample: true as const } : l)),
+    software: db.software.map((s) =>
+      !s.sample &&
+      LEGACY_SAMPLE_SOFTWARE[s.id] &&
+      s.original?.sha256 === LEGACY_SAMPLE_SOFTWARE[s.id]
+        ? { ...s, sample: true as const }
+        : s,
+    ),
+    logs: db.logs.map((l) =>
+      !l.sample && LEGACY_SAMPLE_LOGS[l.id] === l.fileName && !l.audit
+        ? { ...l, sample: true as const }
+        : l,
+    ),
   };
 }
 
 export function ensureSupportedTypes(db: EcuDatabase): EcuDatabase {
   if (db.ecuTypes.some((e) => e.code.toUpperCase() === "EDC16C39")) return db;
-  return { ...db, ecuTypes: [...db.ecuTypes, { id: "ecu-edc16c39", code: "EDC16C39", manufacturer: "Bosch", mcu: "MPC563 / MPC564", expectedSizeBytes: 1024 * KB, notes: "الحجم يختلف حسب طريقة القراءة والإصدار؛ لا يتوفر مدقق Checksum موثّق." }] };
+  return {
+    ...db,
+    ecuTypes: [
+      ...db.ecuTypes,
+      {
+        id: "ecu-edc16c39",
+        code: "EDC16C39",
+        manufacturer: "Bosch",
+        mcu: "MPC563 / MPC564",
+        expectedSizeBytes: 1024 * KB,
+        notes: "الحجم يختلف حسب طريقة القراءة والإصدار؛ لا يتوفر مدقق Checksum موثّق.",
+      },
+    ],
+  };
 }
 
 export function seedDatabase(): EcuDatabase {
   const ecuTypes: EcuType[] = [
-    { id: "ecu-1", code: "EDC17C57", manufacturer: "Bosch", mcu: "TriCore TC1793 / TC1797", expectedSizeBytes: 4096 * KB, notes: "VAG 2.0 TDI CR — قراءة عبر Bench/Boot." },
-    { id: "ecu-2", code: "MED17.5.25", manufacturer: "Bosch", mcu: "TriCore TC1767", expectedSizeBytes: 2048 * KB, notes: "VAG 1.4/1.8 TSI." },
-    { id: "ecu-3", code: "SID807EVO", manufacturer: "Continental", mcu: "Freescale MPC5644", expectedSizeBytes: 4096 * KB, notes: "PSA / Ford 2.0 HDi." },
-    { id: "ecu-4", code: "DCM6.2A", manufacturer: "Delphi", mcu: "TriCore TC1797", expectedSizeBytes: 4096 * KB, notes: "Renault / Nissan 1.5 dCi." },
-    { id: "ecu-5", code: "MD1CS003", manufacturer: "Bosch", mcu: "Infineon Aurix TC277", expectedSizeBytes: 4096 * KB, notes: "يتطلب فتح TPROT." },
+    {
+      id: "ecu-1",
+      code: "EDC17C57",
+      manufacturer: "Bosch",
+      mcu: "TriCore TC1793 / TC1797",
+      expectedSizeBytes: 4096 * KB,
+      notes: "VAG 2.0 TDI CR — قراءة عبر Bench/Boot.",
+    },
+    {
+      id: "ecu-2",
+      code: "MED17.5.25",
+      manufacturer: "Bosch",
+      mcu: "TriCore TC1767",
+      expectedSizeBytes: 2048 * KB,
+      notes: "VAG 1.4/1.8 TSI.",
+    },
+    {
+      id: "ecu-3",
+      code: "SID807EVO",
+      manufacturer: "Continental",
+      mcu: "Freescale MPC5644",
+      expectedSizeBytes: 4096 * KB,
+      notes: "PSA / Ford 2.0 HDi.",
+    },
+    {
+      id: "ecu-4",
+      code: "DCM6.2A",
+      manufacturer: "Delphi",
+      mcu: "TriCore TC1797",
+      expectedSizeBytes: 4096 * KB,
+      notes: "Renault / Nissan 1.5 dCi.",
+    },
+    {
+      id: "ecu-5",
+      code: "MD1CS003",
+      manufacturer: "Bosch",
+      mcu: "Infineon Aurix TC277",
+      expectedSizeBytes: 4096 * KB,
+      notes: "يتطلب فتح TPROT.",
+    },
   ];
   // No invented software records or operation logs: every record must come from a real uploaded file.
   const software: SoftwareRecord[] = [];
   const logs: ProcessingLog[] = [];
-  return ensureSupportedTypes({ ecuTypes, software, logs, profiles: [], audit: [] });
+  return ensureSupportedTypes({
+    ecuTypes,
+    software,
+    logs,
+    profiles: [],
+    audit: [],
+    comparisons: [],
+  });
 }
 
 export const ecuStorageService: EcuStorageService = {
@@ -113,12 +205,26 @@ export const ecuStorageService: EcuStorageService = {
     try {
       const raw = localStorage.getItem(KEY);
       if (raw) {
-        const parsed = JSON.parse(raw) as Omit<EcuDatabase, "profiles" | "audit"> & { profiles?: ProcessingProfile[]; audit?: AuditEntry[] };
-        const db: EcuDatabase = { ...parsed, profiles: parsed.profiles ?? [], audit: parsed.audit ?? [] };
+        const parsed = JSON.parse(raw) as Omit<
+          EcuDatabase,
+          "profiles" | "audit" | "comparisons"
+        > & {
+          profiles?: ProcessingProfile[];
+          audit?: AuditEntry[];
+          comparisons?: SavedComparison[];
+        };
+        const db: EcuDatabase = {
+          ...parsed,
+          profiles: parsed.profiles ?? [],
+          audit: parsed.audit ?? [],
+          comparisons: parsed.comparisons ?? [],
+        };
         // Keep output keys and all historical records, even when bytes are unavailable.
         return ensureSupportedTypes(flagLegacySamples(ecuStorageService.withBlobAvailability(db)));
       }
-    } catch (error) { throw new Error("تعذر قراءة البيانات المحفوظة؛ لم يتم حذفها أو استبدالها. " + String(error)); }
+    } catch (error) {
+      throw new Error("تعذر قراءة البيانات المحفوظة؛ لم يتم حذفها أو استبدالها. " + String(error));
+    }
     return seedDatabase();
   },
   save(db) {
@@ -129,14 +235,25 @@ export const ecuStorageService: EcuStorageService = {
     if (k.endsWith(":original") && blobs.has(k)) throw new Error("الملف الأصلي محفوظ للقراءة فقط");
     const copy = new Uint8Array(d);
     blobs.set(k, copy);
-    idbTx("readwrite", (store) => {
-      if (k.endsWith(":original")) store.add(copy, k); // add() fails if key exists: originals are write-once on disk too
-      else store.put(copy, k);
-    }, "حفظ الملف");
+    idbTx(
+      "readwrite",
+      (store) => {
+        if (k.endsWith(":original"))
+          store.add(copy, k); // add() fails if key exists: originals are write-once on disk too
+        else store.put(copy, k);
+      },
+      "حفظ الملف",
+    );
   },
-  getBlob: (k) => { const data = blobs.get(k); return data ? new Uint8Array(data) : undefined; },
+  getBlob: (k) => {
+    const data = blobs.get(k);
+    return data ? new Uint8Array(data) : undefined;
+  },
   hasBlob: (k) => blobs.has(k),
-  deleteBlob: (k) => { blobs.delete(k); idbTx("readwrite", (store) => store.delete(k), "حذف الملف"); },
+  deleteBlob: (k) => {
+    blobs.delete(k);
+    idbTx("readwrite", (store) => store.delete(k), "حذف الملف");
+  },
   async hydrate() {
     const idb = await openIdb();
     if (!idb) return false;
@@ -150,12 +267,18 @@ export const ecuStorageService: EcuStorageService = {
           const key = String(cur.key);
           const value = cur.value as unknown;
           if (!blobs.has(key) && value instanceof Uint8Array) blobs.set(key, value);
-          else if (!blobs.has(key) && value instanceof ArrayBuffer) blobs.set(key, new Uint8Array(value));
+          else if (!blobs.has(key) && value instanceof ArrayBuffer)
+            blobs.set(key, new Uint8Array(value));
           cur.continue();
         };
         tx.oncomplete = () => resolve(true);
-        tx.onerror = () => { persistErrorCb("تعذر تحميل الملفات المحفوظة من التخزين الدائم."); resolve(false); };
-      } catch { resolve(false); }
+        tx.onerror = () => {
+          persistErrorCb("تعذر تحميل الملفات المحفوظة من التخزين الدائم.");
+          resolve(false);
+        };
+      } catch {
+        resolve(false);
+      }
     });
   },
   withBlobAvailability(db) {
@@ -165,9 +288,18 @@ export const ecuStorageService: EcuStorageService = {
         ...s,
         original: s.original ? { ...s.original, hasData: blobs.has(`${s.id}:original`) } : null,
         modified: s.modified ? { ...s.modified, hasData: blobs.has(`${s.id}:modified`) } : null,
-        ...(s.references ? { references: s.references.map((r) => ({ ...r, hasData: blobs.has(`${s.id}:ref:${r.id}`) })) } : {}),
+        ...(s.references
+          ? {
+              references: s.references.map((r) => ({
+                ...r,
+                hasData: blobs.has(`${s.id}:ref:${r.id}`),
+              })),
+            }
+          : {}),
       })),
     };
   },
-  onPersistError(cb) { persistErrorCb = cb; },
+  onPersistError(cb) {
+    persistErrorCb = cb;
+  },
 };

@@ -1,30 +1,65 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { AlertTriangle, CheckCircle2, Download, FlaskConical, Loader2, ShieldCheck, UploadCloud, XCircle } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  FlaskConical,
+  Loader2,
+  ShieldCheck,
+  UploadCloud,
+  XCircle,
+} from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { useEcu, storage } from "@/lib/ecu/store";
 import { Btn, Card, Field, Mono, PageHeader, inputCls } from "@/components/ecu/ui";
 import { SoftwareForm, type PickedFile } from "@/components/ecu/forms";
 import { ChecksList } from "@/components/ecu/ChecksList";
-import { analyzeBinary, buildTestBinary, downloadBytes, formatSize, compareBinaries, compareToReference, evaluateTransfer, matchAnalysis, validateBinFile, type TransferDecision } from "@/services/ecuProcessingEngine";
-import type { MatchOutcome, OperationAudit, ReferenceDiff, SoftwareRecord } from "@/services/ecuTypes";
+import {
+  analyzeBinary,
+  buildTestBinary,
+  downloadBytes,
+  formatSize,
+  compareBinaries,
+  compareToReference,
+  evaluateTransfer,
+  matchAnalysis,
+  validateBinFile,
+  type TransferDecision,
+} from "@/services/ecuProcessingEngine";
+import type {
+  MatchOutcome,
+  OperationAudit,
+  ReferenceDiff,
+  SoftwareRecord,
+} from "@/services/ecuTypes";
 
 /** Only include reference hashes that actually exist (exactOptionalPropertyTypes-safe). */
-function referenceAudit(r: SoftwareRecord | undefined): Pick<OperationAudit, "referenceSha256" | "modifiedSha256"> {
-  return { ...(r?.original ? { referenceSha256: r.original.sha256 } : {}), ...(r?.modified ? { modifiedSha256: r.modified.sha256 } : {}) };
+function referenceAudit(
+  r: SoftwareRecord | undefined,
+): Pick<OperationAudit, "referenceSha256" | "modifiedSha256"> {
+  return {
+    ...(r?.original ? { referenceSha256: r.original.sha256 } : {}),
+    ...(r?.modified ? { modifiedSha256: r.modified.sha256 } : {}),
+  };
 }
 
 const hexOff = (o: number) => "0x" + o.toString(16).toUpperCase();
 
 export const Route = createFileRoute("/processor")({
-  head: () => ({ meta: [
-    { property: "og:type", content: "website" },
-    { name: "twitter:card", content: "summary" },
-    { title: "معالجة ملفات BIN — ECU Master Lab" },
-    { name: "description", content: "فحص ملفات BIN والتحقق من التوافق متعدد العوامل وتوليد الملف المعدّل." },
-    { property: "og:title", content: "معالجة ملفات BIN — ECU Master Lab" },
-    { property: "og:description", content: "فحص ثنائي حقيقي وقواعد معالجة لكل ECU وSoftware." },
-  ] }),
+  head: () => ({
+    meta: [
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+      { title: "معالجة ملفات BIN — ECU Master Lab" },
+      {
+        name: "description",
+        content: "فحص ملفات BIN والتحقق من التوافق متعدد العوامل وتوليد الملف المعدّل.",
+      },
+      { property: "og:title", content: "معالجة ملفات BIN — ECU Master Lab" },
+      { property: "og:description", content: "فحص ثنائي حقيقي وقواعد معالجة لكل ECU وSoftware." },
+    ],
+  }),
   component: ProcessorPage,
 });
 
@@ -39,19 +74,43 @@ function ProcessorPage() {
   const [done, setDone] = useState<{ name: string; data: Uint8Array; sha: string } | null>(null);
   const [refDiff, setRefDiff] = useState<ReferenceDiff | null>(null);
   const [addOpen, setAddOpen] = useState(false);
-  const [t, setT] = useState({ ecu: ecuTypes[0]?.code ?? "EDC17C57", sw: "1037542891", kb: "4096" });
+  const [t, setT] = useState({
+    ecu: ecuTypes[0]?.code ?? "EDC17C57",
+    sw: "1037542891",
+    kb: "4096",
+  });
 
-  const reset = () => { setOut(null); setDone(null); setRefDiff(null); setDecision(null); };
+  const reset = () => {
+    setOut(null);
+    setDone(null);
+    setRefDiff(null);
+    setDecision(null);
+  };
 
   const run = async (fileName: string, data: Uint8Array, ticket = ++selection.current) => {
-    setBusy(true); reset();
+    setBusy(true);
+    reset();
     try {
       const a = await analyzeBinary(fileName, data, ecuTypes);
       if (ticket !== selection.current) return;
       const m = matchAnalysis(a, software, ecuTypes, (r) => storage.hasBlob(`${r.id}:modified`));
-      setInput({ data, meta: { fileName, sizeBytes: a.sizeBytes, sha256: a.sha256, uploadedAt: new Date().toISOString(), hasData: true } });
+      setInput({
+        data,
+        meta: {
+          fileName,
+          sizeBytes: a.sizeBytes,
+          sha256: a.sha256,
+          uploadedAt: new Date().toISOString(),
+          hasData: true,
+        },
+      });
       setOut(m);
-      addAudit({ action: "analyze", summary: `تحليل ${fileName}: ${a.detectedEcuCodes.join("/") || "—"} / ${a.detectedSoftwareNumbers.join(",") || "رقم Software غير موجود"}`, fileNames: [fileName], sha256: [a.sha256] });
+      addAudit({
+        action: "analyze",
+        summary: `تحليل ${fileName}: ${a.detectedEcuCodes.join("/") || "—"} / ${a.detectedSoftwareNumbers.join(",") || "رقم Software غير موجود"}`,
+        fileNames: [fileName],
+        sha256: [a.sha256],
+      });
       const rec = m.kind === "B" ? undefined : m.record;
       const ori = rec ? storage.getBlob(`${rec.id}:original`) : undefined;
       const mod = rec ? storage.getBlob(`${rec.id}:modified`) : undefined;
@@ -70,45 +129,138 @@ function ProcessorPage() {
       }
       const failed = dec?.checks.filter((c) => c.status === "fail") ?? [];
       addLog({
-        fileName, sizeBytes: a.sizeBytes, softwareNumber: a.detectedSoftwareNumbers[0] ?? a.fileNameSoftwareNumbers[0] ?? null, ecuCode: m.kind === "B" ? a.detectedEcuCodes[0] ?? null : m.ecu?.code ?? a.detectedEcuCodes[0] ?? null,
-        result: m.kind === "B" ? "not_found" : m.kind === "C" ? (m.record ? "incompatible" : "unrecognized") : dec?.allowed ? "inspected" : "incompatible",
-        reason: m.kind === "B" ? "رقم السوفت وير غير مسجل في المكتبة" : m.kind === "C" ? m.reasons.join(" | ")
-          : dec?.allowed ? `فحص ناجح (${dec.mode === "copy" ? "مطابق للأصلي" : "ملف مشابه"}) — بانتظار توليد الملف` : failed.map((c) => `${c.label}: ${c.detail}`).join(" | ") || "بيانات المرجع غير محمّلة",
-        outputFileName: null, outputBlobKey: null,
-        audit: { stage: "inspection", inputSha256: a.sha256, checksumStatus: "unverified", ...referenceAudit(rec), ...(dec ? { checks: dec.checks, mode: dec.mode } : {}), ...(dec?.profile ? { profileId: dec.profile.id } : {}) },
+        fileName,
+        sizeBytes: a.sizeBytes,
+        softwareNumber: a.detectedSoftwareNumbers[0] ?? a.fileNameSoftwareNumbers[0] ?? null,
+        ecuCode:
+          m.kind === "B"
+            ? (a.detectedEcuCodes[0] ?? null)
+            : (m.ecu?.code ?? a.detectedEcuCodes[0] ?? null),
+        result:
+          m.kind === "B"
+            ? "not_found"
+            : m.kind === "C"
+              ? m.record
+                ? "incompatible"
+                : "unrecognized"
+              : dec?.allowed
+                ? "inspected"
+                : "incompatible",
+        reason:
+          m.kind === "B"
+            ? "رقم السوفت وير غير مسجل في المكتبة"
+            : m.kind === "C"
+              ? m.reasons.join(" | ")
+              : dec?.allowed
+                ? `فحص ناجح (${dec.mode === "copy" ? "مطابق للأصلي" : "ملف مشابه"}) — بانتظار توليد الملف`
+                : failed.map((c) => `${c.label}: ${c.detail}`).join(" | ") ||
+                  "بيانات المرجع غير محمّلة",
+        outputFileName: null,
+        outputBlobKey: null,
+        audit: {
+          stage: "inspection",
+          inputSha256: a.sha256,
+          checksumStatus: "unverified",
+          ...referenceAudit(rec),
+          ...(dec ? { checks: dec.checks, mode: dec.mode } : {}),
+          ...(dec?.profile ? { profileId: dec.profile.id } : {}),
+        },
       });
-      if (dec && !dec.allowed) addAudit({ action: "process-reject", summary: `رفض معالجة ${fileName}: ${failed.map((c) => c.label).join("، ") || "المرجع غير محمّل"}`, fileNames: [fileName] });
-      else if (m.kind === "C") addAudit({ action: "reject", summary: `رفض ${fileName}: ${m.reasons[0] ?? "غير متوافق"}`, fileNames: [fileName] });
-    } catch (e) { toast.error("تعذر قراءة الملف: " + (e as Error).message); }
+      if (dec && !dec.allowed)
+        addAudit({
+          action: "process-reject",
+          summary: `رفض معالجة ${fileName}: ${failed.map((c) => c.label).join("، ") || "المرجع غير محمّل"}`,
+          fileNames: [fileName],
+        });
+      else if (m.kind === "C")
+        addAudit({
+          action: "reject",
+          summary: `رفض ${fileName}: ${m.reasons[0] ?? "غير متوافق"}`,
+          fileNames: [fileName],
+        });
+    } catch (e) {
+      toast.error("تعذر قراءة الملف: " + (e as Error).message);
+    }
     if (ticket === selection.current) setBusy(false);
   };
   const onFile = async (f?: File): Promise<void> => {
     if (!f) return;
     const ticket = ++selection.current;
-    setInput(null); reset();
+    setInput(null);
+    reset();
     const v = validateBinFile(f.name, f.size);
-    if (!v.ok) { toast.error(v.error); return; }
+    if (!v.ok) {
+      toast.error(v.error);
+      return;
+    }
     let data: Uint8Array;
-    try { data = new Uint8Array(await f.arrayBuffer()); }
-    catch (e) { toast.error(`فشل قراءة الملف "${f.name}" من الجهاز: ${(e as Error).message || "خطأ غير معروف"}`); return; }
-    if (data.length !== f.size) { toast.error(`قراءة ناقصة: تم قراءة ${data.length} من ${f.size} بايت`); return; }
-    addAudit({ action: "upload", summary: `رفع ${f.name.trim()} (${data.length.toLocaleString("en")} بايت)`, fileNames: [f.name.trim()] });
+    try {
+      data = new Uint8Array(await f.arrayBuffer());
+    } catch (e) {
+      toast.error(
+        `فشل قراءة الملف "${f.name}" من الجهاز: ${(e as Error).message || "خطأ غير معروف"}`,
+      );
+      return;
+    }
+    if (data.length !== f.size) {
+      toast.error(`قراءة ناقصة: تم قراءة ${data.length} من ${f.size} بايت`);
+      return;
+    }
+    addAudit({
+      action: "upload",
+      summary: `رفع ${f.name.trim()} (${data.length.toLocaleString("en")} بايت)`,
+      fileNames: [f.name.trim()],
+    });
     await run(f.name.trim(), data, ticket);
   };
   const generate = (): void => {
-    if ((out?.kind !== "A" && out?.kind !== "S") || !input || !decision?.allowed || !decision.output || !decision.profile) return;
-    const r = out.record; const o = decision.output;
+    if (
+      (out?.kind !== "A" && out?.kind !== "S") ||
+      !input ||
+      !decision?.allowed ||
+      !decision.output ||
+      !decision.profile
+    )
+      return;
+    const r = out.record;
+    const o = decision.output;
     const tag = (r.modified?.tag ?? "MOD").replace(/[^A-Za-z0-9]+/g, "_");
     const name = input.meta.fileName.replace(/\.bin$/i, "") + `_${tag}.bin`;
     const key = `out:${Date.now()}`;
     storage.putBlob(key, o.data);
     addLog({
-      fileName: input.meta.fileName, sizeBytes: input.meta.sizeBytes, softwareNumber: r.softwareNumber, ecuCode: out.ecu.code, result: "success",
-      reason: decision.mode === "copy" ? `الملف مطابق للأصلي المرجعي؛ الناتج يساوي المعدّل المرجعي بعد التحقق بقواعد "${decision.profile.name}"` : `نُقلت ${o.bytesFromModified} بايت معايرة إلى الملف الجديد وأُعيد حساب ${o.checksumsWritten.length} Checksum بقواعد "${decision.profile.name}"`,
-      outputFileName: name, outputBlobKey: key,
-      audit: { stage: "processing", inputSha256: input.meta.sha256, ...referenceAudit(r), outputSha256: o.sha256, outputSizeBytes: o.data.length, bytesChanged: o.bytesFromModified, regionOffsets: o.changedOffsets, checksumStatus: "verified", profileId: decision.profile.id, checks: decision.checks, mode: decision.mode },
+      fileName: input.meta.fileName,
+      sizeBytes: input.meta.sizeBytes,
+      softwareNumber: r.softwareNumber,
+      ecuCode: out.ecu.code,
+      result: "success",
+      reason:
+        decision.mode === "copy"
+          ? `الملف مطابق للأصلي المرجعي؛ الناتج يساوي المعدّل المرجعي بعد التحقق بقواعد "${decision.profile.name}"`
+          : `نُقلت ${o.bytesFromModified} بايت معايرة إلى الملف الجديد وأُعيد حساب ${o.checksumsWritten.length} Checksum بقواعد "${decision.profile.name}"`,
+      outputFileName: name,
+      outputBlobKey: key,
+      audit: {
+        stage: "processing",
+        inputSha256: input.meta.sha256,
+        ...referenceAudit(r),
+        outputSha256: o.sha256,
+        outputSizeBytes: o.data.length,
+        bytesChanged: o.bytesFromModified,
+        regionOffsets: o.changedOffsets,
+        checksumStatus: "verified",
+        profileId: decision.profile.id,
+        checks: decision.checks,
+        mode: decision.mode,
+      },
     });
-    addAudit({ action: "process-success", summary: `توليد ${name} بقواعد "${decision.profile.name}" (${decision.mode === "copy" ? "نسخة متحقق منها" : o.bytesFromModified + " بايت منقولة"})`, fileNames: [input.meta.fileName, name], sha256: [o.sha256], outcome: decision.mode });
+    addAudit({
+      action: "process-success",
+      summary: `توليد ${name} بقواعد "${decision.profile.name}" (${decision.mode === "copy" ? "نسخة متحقق منها" : o.bytesFromModified + " بايت منقولة"})`,
+      fileNames: [input.meta.fileName, name],
+      sha256: [o.sha256],
+      outcome: decision.mode,
+    });
     setDone({ name, data: o.data, sha: o.sha256 });
     toast.success("تم توليد الملف من ملفك الجديد");
   };
@@ -116,113 +268,376 @@ function ProcessorPage() {
   const a = out?.analysis;
   return (
     <>
-      <PageHeader title="معالجة ملفات BIN" sub="التوافق يتطلب تطابق المحتوى مع المرجع داخل الخرائط المعرّفة وصحة Checksum — لا يكفي رقم Software" />
+      <PageHeader
+        title="معالجة ملفات BIN"
+        sub="التوافق يتطلب تطابق المحتوى مع المرجع داخل الخرائط المعرّفة وصحة Checksum — لا يكفي رقم Software"
+      />
       <div className="grid gap-6 xl:grid-cols-3">
         <div className="space-y-6 xl:col-span-2">
-          <label onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={(e) => { e.preventDefault(); setDrag(false); void onFile(e.dataTransfer.files[0]); }}
-            className={"flex cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed bg-card p-10 text-center transition " + (drag ? "border-primary bg-accent" : "border-input hover:border-primary")}>
-            {busy ? <Loader2 className="h-10 w-10 animate-spin text-primary" /> : <UploadCloud className="h-10 w-10 text-primary" />}
-            <div className="font-bold">اسحب ملف <Mono>.BIN</Mono> هنا أو اضغط للاختيار</div>
-            <div className="text-xs text-muted-foreground">يتم الفحص محلياً: الحجم بالبايت، <Mono>SHA-256</Mono>، توقيعات ECU وأرقام Software، ثم قواعد المعالجة</div>
-            <input type="file" accept=".bin,.BIN,.ori,.mod,application/octet-stream,application/x-binary,*/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; void onFile(f); }} />
+          <label
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDrag(true);
+            }}
+            onDragLeave={() => setDrag(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDrag(false);
+              void onFile(e.dataTransfer.files[0]);
+            }}
+            className={
+              "flex cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed bg-card p-10 text-center transition " +
+              (drag ? "border-primary bg-accent" : "border-input hover:border-primary")
+            }
+          >
+            {busy ? (
+              <Loader2 className="h-10 w-10 animate-spin text-primary" />
+            ) : (
+              <UploadCloud className="h-10 w-10 text-primary" />
+            )}
+            <div className="font-bold">
+              اسحب ملف <Mono>.BIN</Mono> هنا أو اضغط للاختيار
+            </div>
+            <div className="text-xs text-muted-foreground">
+              يتم الفحص محلياً: الحجم بالبايت، <Mono>SHA-256</Mono>، توقيعات ECU وأرقام Software، ثم
+              قواعد المعالجة
+            </div>
+            <input
+              type="file"
+              accept=".bin,.BIN,.ori,.mod,application/octet-stream,application/x-binary,*/*"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                void onFile(f);
+              }}
+            />
           </label>
 
           {a && (
             <Card className="p-5">
               <div className="mb-3 font-bold">نتيجة الفحص الثنائي</div>
               <dl className="grid gap-3 text-sm sm:grid-cols-2">
-                <div><dt className="text-xs text-muted-foreground">اسم الملف</dt><dd><Mono>{a.fileName}</Mono></dd></div>
-                <div><dt className="text-xs text-muted-foreground">الحجم</dt><dd><Mono>{a.sizeBytes.toLocaleString("en")} bytes ({formatSize(a.sizeBytes)})</Mono></dd></div>
-                <div><dt className="text-xs text-muted-foreground">أرقام Software المكتشفة</dt><dd><Mono>{a.detectedSoftwareNumbers.join(", ") || "—"}</Mono></dd></div>
-                <div><dt className="text-xs text-muted-foreground">توقيعات ECU المكتشفة</dt><dd><Mono>{a.detectedEcuCodes.join(", ") || "—"}</Mono></dd></div>
-                <div><dt className="text-xs text-muted-foreground">رقم Software من اسم الملف (تلميح فقط)</dt><dd><Mono>{a.fileNameSoftwareNumbers.join(", ") || "—"}</Mono></dd></div>
-                <div><dt className="text-xs text-muted-foreground">المعالج MCU</dt><dd><Mono>{a.detectedMcus.join(", ") || "—"}</Mono></dd></div>
-                <div className="sm:col-span-2"><dt className="text-xs text-muted-foreground">SHA-256</dt><dd className="break-all"><Mono>{a.sha256 || "—"}</Mono></dd></div>
+                <div>
+                  <dt className="text-xs text-muted-foreground">اسم الملف</dt>
+                  <dd>
+                    <Mono>{a.fileName}</Mono>
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted-foreground">الحجم</dt>
+                  <dd>
+                    <Mono>
+                      {a.sizeBytes.toLocaleString("en")} bytes ({formatSize(a.sizeBytes)})
+                    </Mono>
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted-foreground">أرقام Software المكتشفة</dt>
+                  <dd>
+                    <Mono>{a.detectedSoftwareNumbers.join(", ") || "—"}</Mono>
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted-foreground">توقيعات ECU المكتشفة</dt>
+                  <dd>
+                    <Mono>{a.detectedEcuCodes.join(", ") || "—"}</Mono>
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted-foreground">
+                    رقم Software من اسم الملف (تلميح فقط)
+                  </dt>
+                  <dd>
+                    <Mono>{a.fileNameSoftwareNumbers.join(", ") || "—"}</Mono>
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted-foreground">المعالج MCU</dt>
+                  <dd>
+                    <Mono>{a.detectedMcus.join(", ") || "—"}</Mono>
+                  </dd>
+                </div>
+                <div className="sm:col-span-2">
+                  <dt className="text-xs text-muted-foreground">SHA-256</dt>
+                  <dd className="break-all">
+                    <Mono>{a.sha256 || "—"}</Mono>
+                  </dd>
+                </div>
               </dl>
             </Card>
           )}
 
           {(out?.kind === "A" || out?.kind === "S") && (
-            <Card className={"p-5 " + (decision?.allowed ? "border-success/40 bg-success/5" : "border-destructive/40 bg-destructive/5")}>
-              <div className={"flex items-center gap-2 text-lg font-bold " + (decision?.allowed ? "text-success" : "text-destructive")}>
-                {decision?.allowed ? <CheckCircle2 className="h-6 w-6" /> : <XCircle className="h-6 w-6" />}
+            <Card
+              className={
+                "p-5 " +
+                (decision?.allowed
+                  ? "border-success/40 bg-success/5"
+                  : "border-destructive/40 bg-destructive/5")
+              }
+            >
+              <div
+                className={
+                  "flex items-center gap-2 text-lg font-bold " +
+                  (decision?.allowed ? "text-success" : "text-destructive")
+                }
+              >
+                {decision?.allowed ? (
+                  <CheckCircle2 className="h-6 w-6" />
+                ) : (
+                  <XCircle className="h-6 w-6" />
+                )}
                 {decision?.allowed ? "الملف قابل للمعالجة وفق قواعد موثّقة" : "المعالجة مرفوضة"}
               </div>
               <p className="mt-1 text-sm">
-                {out.kind === "A" ? "الملف مطابق بالبايت للأصلي المرجعي." : "رقم Software ونوع ECU والحجم متطابقة لكن المحتوى مختلف عن المرجع — يُقرّر القبول بقواعد المعالجة فقط."}
-                {" "}المرجع: <Mono className="font-bold">{out.record.softwareNumber}</Mono> · <Mono>{out.ecu.code}</Mono> · <Mono>{out.record.modified?.tag}</Mono>
+                {out.kind === "A"
+                  ? "الملف مطابق بالبايت للأصلي المرجعي."
+                  : "رقم Software ونوع ECU والحجم متطابقة لكن المحتوى مختلف عن المرجع — يُقرّر القبول بقواعد المعالجة فقط."}{" "}
+                المرجع: <Mono className="font-bold">{out.record.softwareNumber}</Mono> ·{" "}
+                <Mono>{out.ecu.code}</Mono> · <Mono>{out.record.modified?.tag}</Mono>
               </p>
-              {!decision && <p className="mt-3 text-sm text-destructive">ملفات المرجع (الأصلي والمعدّل) غير محمّلة في هذا المتصفح — أعد رفعها في المكتبة.</p>}
+              {!decision && (
+                <p className="mt-3 text-sm text-destructive">
+                  ملفات المرجع (الأصلي والمعدّل) غير محمّلة في هذا المتصفح — أعد رفعها في المكتبة.
+                </p>
+              )}
               {decision && <ChecksList checks={decision.checks} />}
               {out.kind === "S" && <ReferenceDiffPanel record={out.record} diff={refDiff} />}
               {decision?.allowed && (
                 <div className="mt-5 flex flex-wrap items-center gap-3">
-                  {!done ? <Btn disabled={busy} onClick={generate}><ShieldCheck className="h-4 w-4" />توليد الملف الناتج</Btn>
-                    : <Btn variant="navy" onClick={() => { downloadBytes(done.data, done.name); addAudit({ action: "download", summary: `تنزيل ${done.name}`, fileNames: [done.name], sha256: [done.sha] }); }}><Download className="h-4 w-4" />تنزيل <Mono>{done.name}</Mono></Btn>}
-                  <span className="text-xs text-muted-foreground">يُبنى الناتج من ملفك الجديد؛ ملفك والملفات المرجعية لا تُعدَّل.</span>
+                  {!done ? (
+                    <Btn disabled={busy} onClick={generate}>
+                      <ShieldCheck className="h-4 w-4" />
+                      توليد الملف الناتج
+                    </Btn>
+                  ) : (
+                    <Btn
+                      variant="navy"
+                      onClick={() => {
+                        downloadBytes(done.data, done.name);
+                        addAudit({
+                          action: "download",
+                          summary: `تنزيل ${done.name}`,
+                          fileNames: [done.name],
+                          sha256: [done.sha],
+                        });
+                      }}
+                    >
+                      <Download className="h-4 w-4" />
+                      تنزيل <Mono>{done.name}</Mono>
+                    </Btn>
+                  )}
+                  <span className="text-xs text-muted-foreground">
+                    يُبنى الناتج من ملفك الجديد؛ ملفك والملفات المرجعية لا تُعدَّل.
+                  </span>
                 </div>
               )}
-              {done && <p className="mt-2 break-all text-xs text-success">SHA-256 الناتج: <Mono>{done.sha}</Mono></p>}
-              {decision?.allowed && <p className="mt-2 text-xs text-warning-foreground">النجاح يعني تطابق الملف مع التعريفات المُدخلة وصحة Checksum بالقواعد المثبتة على ملفات المرجع؛ صحة التعريفات نفسها وسلامة المعايرة على السيارة مسؤولية فنية لا يثبتها البرنامج.</p>}
-              {decision && !decision.profile && <p className="mt-3 text-xs"><Link to="/profiles" className="text-primary underline">إضافة قواعد معالجة لهذا ECU/Software</Link></p>}
+              {done && (
+                <p className="mt-2 break-all text-xs text-success">
+                  SHA-256 الناتج: <Mono>{done.sha}</Mono>
+                </p>
+              )}
+              {decision?.allowed && (
+                <p className="mt-2 text-xs text-warning-foreground">
+                  النجاح يعني تطابق الملف مع التعريفات المُدخلة وصحة Checksum بالقواعد المثبتة على
+                  ملفات المرجع؛ صحة التعريفات نفسها وسلامة المعايرة على السيارة مسؤولية فنية لا
+                  يثبتها البرنامج.
+                </p>
+              )}
+              {decision && !decision.profile && (
+                <p className="mt-3 text-xs">
+                  <Link to="/profiles" className="text-primary underline">
+                    إضافة قواعد معالجة لهذا ECU/Software
+                  </Link>
+                </p>
+              )}
             </Card>
           )}
 
           {out?.kind === "B" && (
             <Card className="border-warning/50 bg-accent p-5">
-              <div className="flex items-center gap-2 text-lg font-bold text-warning-foreground"><AlertTriangle className="h-6 w-6" />السوفت وير غير موجود في المكتبة</div>
-              <p className="mt-2 text-sm">رقم Software <Mono className="font-bold">{out.softwareNumber}</Mono> بحجم <Mono>{formatSize(out.analysis.sizeBytes)}</Mono> غير مسجل. لا يمكن تطبيق أي تعديل قبل إضافة سجل موثّق مع ملف معدّل.</p>
-              <Btn className="mt-4" onClick={() => setAddOpen(true)}>إضافة هذا السوفت وير إلى المكتبة الآن</Btn>
+              <div className="flex items-center gap-2 text-lg font-bold text-warning-foreground">
+                <AlertTriangle className="h-6 w-6" />
+                السوفت وير غير موجود في المكتبة
+              </div>
+              <p className="mt-2 text-sm">
+                رقم Software <Mono className="font-bold">{out.softwareNumber}</Mono> بحجم{" "}
+                <Mono>{formatSize(out.analysis.sizeBytes)}</Mono> غير مسجل. لا يمكن تطبيق أي تعديل
+                قبل إضافة سجل موثّق مع ملف معدّل.
+              </p>
+              <Btn className="mt-4" onClick={() => setAddOpen(true)}>
+                إضافة هذا السوفت وير إلى المكتبة الآن
+              </Btn>
             </Card>
           )}
 
           {out?.kind === "C" && (
             <Card className="border-destructive/40 bg-destructive/5 p-5">
-              <div className="flex items-center gap-2 text-lg font-bold text-destructive"><XCircle className="h-6 w-6" />ملف غير متوافق أو تعذر التعرف عليه</div>
+              <div className="flex items-center gap-2 text-lg font-bold text-destructive">
+                <XCircle className="h-6 w-6" />
+                ملف غير متوافق أو تعذر التعرف عليه
+              </div>
               <p className="mt-2 text-sm">تم حظر المعالجة للأسباب التالية:</p>
-              <ul className="mt-2 list-disc space-y-1 ps-5 text-sm">{out.reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>
+              <ul className="mt-2 list-disc space-y-1 ps-5 text-sm">
+                {out.reasons.map((r, i) => (
+                  <li key={i}>{r}</li>
+                ))}
+              </ul>
               {out.record && <ReferenceDiffPanel record={out.record} diff={refDiff} />}
-              {out.record && <p className="mt-3 text-xs text-muted-foreground">السجل المطابق جزئياً: <Mono>{out.record.softwareNumber}</Mono> — <Link to="/library" search={{ q: out.record.softwareNumber }} className="text-primary underline">عرض في المكتبة</Link></p>}
+              {out.record && (
+                <p className="mt-3 text-xs text-muted-foreground">
+                  السجل المطابق جزئياً: <Mono>{out.record.softwareNumber}</Mono> —{" "}
+                  <Link
+                    to="/library"
+                    search={{ q: out.record.softwareNumber }}
+                    className="text-primary underline"
+                  >
+                    عرض في المكتبة
+                  </Link>
+                </p>
+              )}
             </Card>
           )}
         </div>
 
         <Card className="h-fit p-5">
-          <div className="mb-1 flex items-center gap-2 font-bold"><FlaskConical className="h-5 w-5 text-primary" />مولّد ملف اصطناعي</div>
-          <p className="mb-4 text-xs text-muted-foreground">ملف اصطناعي لاختبار واجهة المحرك فقط — ليس صورة ECU حقيقية، ونتائجه لا تثبت شيئاً عن ملفات السيارات.</p>
+          <div className="mb-1 flex items-center gap-2 font-bold">
+            <FlaskConical className="h-5 w-5 text-primary" />
+            مولّد ملف اصطناعي
+          </div>
+          <p className="mb-4 text-xs text-muted-foreground">
+            ملف اصطناعي لاختبار واجهة المحرك فقط — ليس صورة ECU حقيقية، ونتائجه لا تثبت شيئاً عن
+            ملفات السيارات.
+          </p>
           <div className="space-y-3">
-            <Field label="نوع ECU"><select dir="ltr" className={inputCls + " font-mono"} value={t.ecu} onChange={(e) => setT({ ...t, ecu: e.target.value })}>{ecuTypes.map((e) => <option key={e.id}>{e.code}</option>)}<option value="UNKNOWN">UNKNOWN</option></select></Field>
-            <Field label="رقم Software"><input dir="ltr" className={inputCls + " font-mono"} value={t.sw} onChange={(e) => setT({ ...t, sw: e.target.value })} /></Field>
-            <Field label="الحجم (KB)"><input dir="ltr" type="number" className={inputCls + " font-mono"} value={t.kb} onChange={(e) => setT({ ...t, kb: e.target.value })} /></Field>
+            <Field label="نوع ECU">
+              <select
+                dir="ltr"
+                className={inputCls + " font-mono"}
+                value={t.ecu}
+                onChange={(e) => setT({ ...t, ecu: e.target.value })}
+              >
+                {ecuTypes.map((e) => (
+                  <option key={e.id}>{e.code}</option>
+                ))}
+                <option value="UNKNOWN">UNKNOWN</option>
+              </select>
+            </Field>
+            <Field label="رقم Software">
+              <input
+                dir="ltr"
+                className={inputCls + " font-mono"}
+                value={t.sw}
+                onChange={(e) => setT({ ...t, sw: e.target.value })}
+              />
+            </Field>
+            <Field label="الحجم (KB)">
+              <input
+                dir="ltr"
+                type="number"
+                className={inputCls + " font-mono"}
+                value={t.kb}
+                onChange={(e) => setT({ ...t, kb: e.target.value })}
+              />
+            </Field>
             <div className="flex flex-wrap gap-2">
-              <Btn variant="navy" onClick={() => void run(`TEST_${t.ecu}_${t.sw}.bin`, buildTestBinary(t.ecu, t.sw, Math.max(1, Math.round(+t.kb * 1024))))}>فحص مباشر</Btn>
-              <Btn variant="outline" onClick={() => downloadBytes(buildTestBinary(t.ecu, t.sw, Math.max(1, Math.round(+t.kb * 1024))), `TEST_${t.ecu}_${t.sw}_ORI.bin`)}>تنزيل أصلي</Btn>
-              <Btn variant="outline" onClick={() => downloadBytes(buildTestBinary(t.ecu, t.sw, Math.max(1, Math.round(+t.kb * 1024)), 0xaa), `TEST_${t.ecu}_${t.sw}_MOD.bin`)}>تنزيل معدّل</Btn>
+              <Btn
+                variant="navy"
+                onClick={() =>
+                  void run(
+                    `TEST_${t.ecu}_${t.sw}.bin`,
+                    buildTestBinary(t.ecu, t.sw, Math.max(1, Math.round(+t.kb * 1024))),
+                  )
+                }
+              >
+                فحص مباشر
+              </Btn>
+              <Btn
+                variant="outline"
+                onClick={() =>
+                  downloadBytes(
+                    buildTestBinary(t.ecu, t.sw, Math.max(1, Math.round(+t.kb * 1024))),
+                    `TEST_${t.ecu}_${t.sw}_ORI.bin`,
+                  )
+                }
+              >
+                تنزيل أصلي
+              </Btn>
+              <Btn
+                variant="outline"
+                onClick={() =>
+                  downloadBytes(
+                    buildTestBinary(t.ecu, t.sw, Math.max(1, Math.round(+t.kb * 1024)), 0xaa),
+                    `TEST_${t.ecu}_${t.sw}_MOD.bin`,
+                  )
+                }
+              >
+                تنزيل معدّل
+              </Btn>
             </div>
           </div>
         </Card>
       </div>
       {addOpen && out?.kind === "B" && input && (
-        <SoftwareForm open onClose={() => setAddOpen(false)} defaults={{ softwareNumber: out.softwareNumber ?? "", ecuTypeId: ecuTypes.find((e) => e.code === out.ecuCode)?.id, original: input }} />
+        <SoftwareForm
+          open
+          onClose={() => setAddOpen(false)}
+          defaults={{
+            softwareNumber: out.softwareNumber ?? "",
+            ecuTypeId: ecuTypes.find((e) => e.code === out.ecuCode)?.id,
+            original: input,
+          }}
+        />
       )}
     </>
   );
 }
 
 /** Real byte comparison against the stored reference original — informational, never an approval. */
-function ReferenceDiffPanel({ record, diff }: { record: SoftwareRecord; diff: ReferenceDiff | null }) {
-  if (record.sample) return <p className="mt-3 text-xs text-warning-foreground">السجل المطابق سجل عينة توضيحي بلا ملف حقيقي؛ لا يمكن المقارنة به.</p>;
-  if (!diff) return <p className="mt-3 text-xs text-muted-foreground">الملف الأصلي المرجعي غير محمّل، لذلك لم تتم المقارنة بالبايت.</p>;
+function ReferenceDiffPanel({
+  record,
+  diff,
+}: {
+  record: SoftwareRecord;
+  diff: ReferenceDiff | null;
+}) {
+  if (record.sample)
+    return (
+      <p className="mt-3 text-xs text-warning-foreground">
+        السجل المطابق سجل عينة توضيحي بلا ملف حقيقي؛ لا يمكن المقارنة به.
+      </p>
+    );
+  if (!diff)
+    return (
+      <p className="mt-3 text-xs text-muted-foreground">
+        الملف الأصلي المرجعي غير محمّل، لذلك لم تتم المقارنة بالبايت.
+      </p>
+    );
   return (
     <div className="mt-3 rounded-lg border border-border bg-card p-3 text-xs">
       <div className="mb-1 font-semibold">المقارنة مع الأصلي المرجعي ({record.softwareNumber})</div>
       {!diff.sameSize ? (
-        <p>الحجم مختلف: <Mono>{diff.inputSizeBytes.toLocaleString("en")}</Mono> مقابل <Mono>{diff.referenceSizeBytes.toLocaleString("en")}</Mono> بايت — لا تُجرى مقارنة بالإزاحة.</p>
+        <p>
+          الحجم مختلف: <Mono>{diff.inputSizeBytes.toLocaleString("en")}</Mono> مقابل{" "}
+          <Mono>{diff.referenceSizeBytes.toLocaleString("en")}</Mono> بايت — لا تُجرى مقارنة
+          بالإزاحة.
+        </p>
       ) : (
         <>
-          <p><Mono>{diff.bytesDiffering?.toLocaleString("en")}</Mono> بايت مختلف في <Mono>{diff.regionCount}</Mono> منطقة.</p>
-          {diff.firstOffsets.length > 0 && <p className="mt-1 break-all text-muted-foreground">أول الإزاحات: <Mono>{diff.firstOffsets.map(hexOff).join(", ")}</Mono></p>}
-          <p className="mt-1 text-muted-foreground">تطابق رقم Software لا يعني تطابق المحتوى. الاختلاف داخل مناطق الخرائط المعرّفة يمنع النقل، وخارجها يبقى كما هو في الناتج — ويقرّر ذلك ملف قواعد المعالجة فقط.</p>
+          <p>
+            <Mono>{diff.bytesDiffering?.toLocaleString("en")}</Mono> بايت مختلف في{" "}
+            <Mono>{diff.regionCount}</Mono> منطقة.
+          </p>
+          {diff.firstOffsets.length > 0 && (
+            <p className="mt-1 break-all text-muted-foreground">
+              أول الإزاحات: <Mono>{diff.firstOffsets.map(hexOff).join(", ")}</Mono>
+            </p>
+          )}
+          <p className="mt-1 text-muted-foreground">
+            تطابق رقم Software لا يعني تطابق المحتوى. الاختلاف داخل مناطق الخرائط المعرّفة يمنع
+            النقل، وخارجها يبقى كما هو في الناتج — ويقرّر ذلك ملف قواعد المعالجة فقط.
+          </p>
         </>
       )}
     </div>

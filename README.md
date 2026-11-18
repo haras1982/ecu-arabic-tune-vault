@@ -1,3 +1,14 @@
+# ECU Master Lab — Ecu Arabic Tune Vault
+
+مكتبة ملفات ECU تعمل محلياً في المتصفح: تخزين الأصلي/المعدّل/المرجعي، استخراج المعرّفات من المحتوى،
+مقارنة بايتية (2–6 ملفات)، قرار توافق متعدد المستويات، ومحرك معالجة fail-closed بسياسة سلامة.
+
+- **التوثيق التقني الكامل** (التشغيل، البنية، حالات التوافق، سياسة السلامة، حدود المحرك، إضافة ECU جديد): [`DOCS.md`](./DOCS.md)
+- **التشغيل**: `bun install && bun run dev` · **البناء**: `bun run build` · **الاختبارات**: `bun run test`
+- **حدود مهمة**: الاختبارات الاصطناعية تثبت منطق المحرك فقط لا صلاحيته لملفات سيارات حقيقية؛ لا تُدعم خوارزميات Checksum غير الموثّقة؛ لا يُنقل أي تعديل يمس الانبعاثات أو السلامة أو التشخيص.
+
+---
+
 # Ecu Arabic Tune Vault
 
 Build a complete, production-ready Automotive ECU Software & Binary (.BIN) File Management and Tuning System in a single complete build pass, featuring a full Arabic (`RTL` - default) interface with crisp `LTR` formatting for technical codes, hex values, software numbers, and binary filenames.
