@@ -36,6 +36,7 @@ const REAL_NAME = "TC1793_10SW0196141200G00I-20260711-122130.bin";
 describe("BIN upload validation (no MIME reliance)", () => {
   it("accepts the user's real file name", () => expect(validateBinFile(REAL_NAME, 4096 * KB).ok).toBe(true));
   it("is case-insensitive and trims", () => expect(validateBinFile("  DUMP.BIN ", 10).ok).toBe(true));
+  it("accepts names with DTC notes after .bin", () => expect(validateBinFile("TC1793_10SW0196141200G00I.bin - dtc p24c6 p24c7", 4096 * KB).ok).toBe(true));
   it("accepts extension-less Android picks", () => expect(validateBinFile("document_1234", 10).ok).toBe(true));
   it("rejects other extensions and empty files", () => {
     expect(validateBinFile("photo.jpg", 10).ok).toBe(false);

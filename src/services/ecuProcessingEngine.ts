@@ -50,10 +50,13 @@ export function detectMcus(text: string): string[] {
 export function validateBinFile(name: string, sizeBytes: number): { ok: true } | { ok: false; error: string } {
   const n = (name ?? "").trim().toLowerCase();
   if (sizeBytes === 0) return { ok: false, error: "الملف فارغ (0 بايت) — قد يكون النسخ من الهاتف لم يكتمل." };
+  // Real-world names often carry notes after the extension, e.g. "x.bin - dtc p24c6 p24c7" or "x.bin (stage1)".
+  if (/\.(bin|ori|mod|ols|dump|org|full|flash)(?![a-z0-9])/.test(n)) return { ok: true };
   const dot = n.lastIndexOf(".");
   const ext = dot >= 0 ? n.slice(dot + 1) : "";
-  // Some Android pickers strip the extension; accept extension-less files and inspect contents instead.
-  if (ext === "" || ext === "bin" || ext === "ori" || ext === "mod") return { ok: true };
+  const REJECT = /^(jpe?g|png|gif|webp|heic|pdf|docx?|xlsx?|pptx?|txt|zip|rar|7z|apk|mp[34]|mov|html?|json|csv)$/;
+  // Extension-less (Android) or unknown suffixes: accept and inspect contents; only reject clearly non-binary types.
+  if (ext === "" || !REJECT.test(ext)) return { ok: true };
   return { ok: false, error: `امتداد الملف ".${ext}" غير مدعوم — المطلوب ملف .bin` };
 }
 
