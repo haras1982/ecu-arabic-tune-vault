@@ -50,7 +50,10 @@ export function detectEcuCodes(strings: string[], known: EcuType[]): string[] {
 
 export function detectMcus(text: string): string[] {
   const t = text.toUpperCase().replace(/[^A-Z0-9]/g, "");
-  return KNOWN_MCUS.filter((m) => t.includes(m));
+  const found = new Set(KNOWN_MCUS.filter((m) => t.includes(m)));
+  // Bosch EDC17/MED17 startup-block label, e.g. "ME(D)/EDC17 SB_V23.00.01/1793" (seen in real TC1793 dumps).
+  for (const m of text.toUpperCase().matchAll(/SB_V[0-9.]+\/(17[0-9]{2})(?![0-9])/g)) { const id = `TC${m[1] ?? ""}`; if (KNOWN_MCUS.includes(id)) found.add(id); }
+  return [...found];
 }
 
 /** File name validation — never relies on MIME type (Android often sends application/octet-stream or ""). */
@@ -223,8 +226,12 @@ export async function compareToReference(input: Uint8Array, reference: Uint8Arra
 
 /** A label never proves safety. Reject known disabling requests, then require a trusted semantic adapter. */
 export function modificationPolicy(tag: string, notes = ""): { allowed: false; reason: string } | { allowed: true } {
-  const text = tag + " " + notes;
-  if (/\b(dpf|egr|adblue|scr|dtc|abs|esp|airbag|srs|o2|lambda|immo)\b|emission|diagnostic|defeat|delete|\boff\b|تعطيل|إلغاء|الغاء|انبعاث|تشخيص|وسائد|فرامل/i.test(text)) {
+  // Underscores/dashes/dots count as separators so file-name style tags ("DTC_P24C6", "off999", "EGR-OFF") are caught.
+  const text = (tag + " " + notes).replace(/[_\-.]+/g, " ");
+  const terms = /\b(dpf|fap|gpf|opf|egr|adblue|def|scr|nox|urea|cat|catalyst|dtc|mil|obd|abs|esp|airbag|srs|o2|lambda|immo|swirl|readiness)\b|particulate|emission|diagnostic|defeat|delete|removal|\boff(?![a-z])|تعطيل|إلغاء|الغاء|حذف|انبعاث|تشخيص|وسائد|فرامل|عادم|جزيئات/i;
+  // Explicit OBD trouble codes (e.g. P24C6, U0100) indicate diagnostic suppression.
+  const dtcCode = /\b[PCBU][0-3][0-9A-F]{3}\b/i;
+  if (terms.test(text) || dtcCode.test(text)) {
     return { allowed: false, reason: "تعديل مرتبط بالانبعاثات أو السلامة أو التشخيص أو تعطيل الأنظمة؛ نقل التعديل محظور." };
   }
   return { allowed: true };

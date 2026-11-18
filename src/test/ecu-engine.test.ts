@@ -107,6 +107,11 @@ describe("TC1793 / 10SW detection", () => {
     expect(a.fileNameMcus).toContain("TC1793");
     expect(a.detectedMcus).not.toContain("TC1793"); // not present in content
   });
+  it("detects TC1793 from the Bosch startup-block label in content", async () => {
+    const d = dump(); d.set(new TextEncoder().encode("\0ME(D)/EDC17 SB_V23.00.01/1793\0"), 0x1fe40);
+    const a = await analyzeBinary("x.bin", d, db.ecuTypes);
+    expect(a.detectedMcus).toContain("TC1793");
+  });
   it("SW number alone is not compatibility: wrong size is rejected", async () => {
     const a = await analyzeBinary(REAL_NAME, dump().slice(0, 2048 * KB), db.ecuTypes);
     expect(matchAnalysis(a, [rec], db.ecuTypes, has).kind).toBe("C");
@@ -172,7 +177,10 @@ describe("processing is fail-closed without rules", () => {
     expect(d.checks.find((c) => c.id === "policy")?.status).toBe("fail");
   });
   it("allows ordinary labels at policy level", () => {
-    expect(modificationPolicy("Stage 1").allowed).toBe(true);
+    for (const ok of ["Stage 1", "Stage 2", "Calibration review", "Power +20hp", "Offset fix"]) expect(modificationPolicy(ok).allowed).toBe(true);
+  });
+  it.each(["off999", "EGR-OFF", "DTC_P24C6_P24C7", "P24C6", "TC1793_10SW0196141200G00I.bin - DTC P24C6 P24C7", "FAP removal", "PM sensor particulate", "NOx", "swirl flaps"])("blocks real-world file-name style tag: %s", (tag) => {
+    expect(modificationPolicy(tag).allowed).toBe(false);
   });
 });
 
