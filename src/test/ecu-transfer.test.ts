@@ -142,6 +142,27 @@ describe("rule-based transfer onto a NEW file", () => {
     expect(d.allowed).toBe(false); expect(status(d, "cs-cs1")).toBe("fail"); expect(d.output).toBeUndefined();
   });
 
+  it("rejects a checksum rule that matches but does not cover the modified maps (proves nothing)", async () => {
+    // A genuine CRC over the header only: it matches the stored value in every file, but never sees the maps.
+    const headerOnly: ChecksumRule = { id: "h", label: "Header CRC", algorithm: "crc32", ranges: [{ start: 0x0, end: 0x1000 }], storeOffset: 0xffe0, storeEndian: "be", complement: "none" };
+    const fix = (d: Uint8Array) => { writeStoredChecksum(headerOnly, d, computeChecksum(headerOnly, d)); return d; };
+    const o = fix(new Uint8Array(ORIGINAL)); const m = fix(new Uint8Array(MODIFIED)); const inp = fix(new Uint8Array(SIMILAR));
+    const r2 = await recordFor(o, m);
+    const d = await evaluateTransfer(inp, o, m, r2, ecu, [profile({ checksumRules: [headerOnly] })]);
+    expect(status(d, "cs-h")).toBe("pass"); // the generic algorithm does match...
+    expect(status(d, "cs-coverage")).toBe("fail");                    // ...but it is rejected as unproven
+    expect(d.allowed).toBe(false);
+  });
+
+  it("rejects a covering rule whose stored value in the real modified file does not match its computation", async () => {
+    // Rule covers the maps, but the modified file stores the ORIGINAL's value: the ECU does not use this rule there.
+    const fake: ChecksumRule = { id: "f", label: "Fake", algorithm: "sum8", ranges: [{ start: 0x4000, end: 0x5000 }], storeOffset: 0xffe8, storeEndian: "be", complement: "none" };
+    const o = new Uint8Array(ORIGINAL); const m = new Uint8Array(MODIFIED);
+    writeStoredChecksum(fake, o, computeChecksum(fake, o)); writeStoredChecksum(fake, m, computeChecksum(fake, o)); // same stored value in both
+    const checks = testProfileOnReference(profile({ checksumRules: [fake, ...RULES] }), o, m);
+    expect(checks.find((c) => c.id === "cs-f")?.status).toBe("fail");
+  });
+
   it("rejects a new file whose checksum is already invalid (corrupt read)", async () => {
     const input = new Uint8Array(SIMILAR); input[0x9100] = (input[0x9100] ?? 0) ^ 0x01; // no checksum fix
     const rec = await recordFor(ORIGINAL, MODIFIED);

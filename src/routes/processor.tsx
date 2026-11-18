@@ -217,7 +217,7 @@ function ReferenceDiffPanel({ record, diff }: { record: SoftwareRecord; diff: Re
         <>
           <p><Mono>{diff.bytesDiffering?.toLocaleString("en")}</Mono> بايت مختلف في <Mono>{diff.regionCount}</Mono> منطقة.</p>
           {diff.firstOffsets.length > 0 && <p className="mt-1 break-all text-muted-foreground">أول الإزاحات: <Mono>{diff.firstOffsets.map(hexOff).join(", ")}</Mono></p>}
-          <p className="mt-1 text-muted-foreground">تطابق رقم Software لا يعني تطابق المحتوى؛ أي اختلاف يمنع نقل التعديل.</p>
+          <p className="mt-1 text-muted-foreground">تطابق رقم Software لا يعني تطابق المحتوى. الاختلاف داخل مناطق الخرائط المعرّفة يمنع النقل، وخارجها يبقى كما هو في الناتج — ويقرّر ذلك ملف قواعد المعالجة فقط.</p>
         </>
       )}
     </div>

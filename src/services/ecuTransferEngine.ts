@@ -154,6 +154,8 @@ export async function evaluateTransfer(x: TransferInput): Promise<TransferDecisi
     outside.length ? `${outside.length} بايت تعديل خارج مناطق المعايرة المعرّفة (أول إزاحة ${H(outside[0] ?? 0)}) — لا يمكن نقل تعديل غير موثّق.`
     : modChanges.length ? `${modChanges.length} بايت تعديل، كلها داخل مناطق المعايرة.` : "لا يوجد تعديل داخل مناطق المعايرة.");
 
+  if (modChanges.length) checks.push(...checksumRelevance(profile, original, modified, modChanges));
+
   // 8. New file must hold the reference original's calibration content exactly
   const calDiff = countDiffIn(input, original, cal);
   add("cal-content", "محتوى خرائط الملف الجديد", calDiff.count === 0, calDiff.count === 0 ? "مناطق المعايرة في الملف الجديد مطابقة بالبايت للأصلي المرجعي." : `${calDiff.count} بايت مختلف داخل مناطق المعايرة (أول إزاحة ${H(calDiff.first ?? 0)}) — المعايرة الأساسية مختلفة، والنقل قد يُنتج قيماً خاطئة.`);
@@ -207,6 +209,27 @@ export async function evaluateTransfer(x: TransferInput): Promise<TransferDecisi
   };
 }
 
+/**
+ * Proves the checksum rules are relevant to THIS modification, not merely "a generic algorithm that happens to match":
+ *  - every transferred byte must be covered by at least one rule's ranges;
+ *  - at least one covering rule must have a stored value that CHANGED between the real reference original and
+ *    modified files, and both stored values must equal the rule's computation (selfTestRules). A rule over an
+ *    untouched area always "matches" and proves nothing.
+ */
+export function checksumRelevance(p: ProcessingProfile, original: Uint8Array, modified: Uint8Array, modChanges: number[]): TransferCheck[] {
+  const out: TransferCheck[] = [];
+  const rules = p.checksumRules;
+  const uncovered = modChanges.filter((i) => !rules.some((r) => inRanges(i, r.ranges)));
+  out.push({ id: "cs-coverage", label: "تغطية Checksum للتعديلات", status: modChanges.length && !uncovered.length ? "pass" : "fail",
+    detail: !modChanges.length ? "لا توجد تعديلات لتغطيتها." : uncovered.length ? `${uncovered.length} بايت معدّل لا يغطيه أي Checksum (أول إزاحة ${H(uncovered[0] ?? 0)}) — لا يمكن إثبات سلامة الناتج.` : `كل ${modChanges.length} بايت معدّل يقع ضمن نطاق Checksum واحد على الأقل.` });
+  const covering = rules.filter((r) => modChanges.some((i) => inRanges(i, r.ranges)));
+  const proven = covering.filter((r) => readStoredChecksum(r, original) !== readStoredChecksum(r, modified) && verifyRule(r, original).ok && verifyRule(r, modified).ok);
+  out.push({ id: "cs-proof", label: "إثبات ملاءمة Checksum لهذا الملف", status: proven.length ? "pass" : "fail",
+    detail: proven.length ? `القيمة المخزنة في ${proven.map((r) => `"${r.label}"`).join("، ")} تغيّرت بين الأصلي والمعدّل الحقيقيين وتطابق الحساب في الملفين — القاعدة هي فعلاً ما يحمي هذه البيانات.`
+      : covering.length ? "القواعد التي تغطي التعديل لم تتغير قيمتها المخزنة بين الأصلي والمعدّل، فلا يوجد دليل أن الملف يستخدمها لحماية هذه البيانات." : "لا توجد قاعدة تغطي التعديل." });
+  return out;
+}
+
 /** Used by the profile editor: validates a profile against a record's real reference files without any new file. */
 export function testProfileOnReference(p: ProcessingProfile, original: Uint8Array, modified: Uint8Array): TransferCheck[] {
   const checks: TransferCheck[] = [];
@@ -218,6 +241,9 @@ export function testProfileOnReference(p: ProcessingProfile, original: Uint8Arra
   let inside = 0, outside = 0, first = -1;
   for (let i = 0; i < original.length; i++) if (original[i] !== modified[i] && !inRanges(i, stores)) { if (inRanges(i, p.calibrationRegions)) inside++; else { outside++; if (first < 0) first = i; } }
   checks.push({ id: "scope", label: "تغطية فروقات المرجع", status: outside === 0 && inside > 0 ? "pass" : "fail", detail: outside ? `${outside} بايت تعديل خارج مناطق المعايرة (أول إزاحة ${H(first)}).` : `${inside} بايت تعديل داخل مناطق المعايرة.` });
+  const modChanges: number[] = [];
+  for (let i = 0; i < original.length; i++) if (original[i] !== modified[i] && !inRanges(i, stores) && inRanges(i, p.calibrationRegions)) modChanges.push(i);
+  if (modChanges.length) checks.push(...checksumRelevance(p, original, modified, modChanges));
   const stored = p.checksumRules.map((r) => `${r.label}: ${hex(readStoredChecksum(r, modified), checksumSize(r))}`).join("، ");
   if (stored) checks.push({ id: "stored", label: "قيم Checksum المخزنة في المعدّل", status: "info", detail: stored });
   return checks;
