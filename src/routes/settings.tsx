@@ -17,15 +17,17 @@ export const Route = createFileRoute("/settings")({
 });
 
 const RULES = [
-  "لا يُعتمد على رقم Software وحده: يجب تطابق رقم Software + نوع ECU + الحجم الدقيق بالبايت.",
-  "لا يتم توليد أي نتيجة وهمية: النجاح يتطلب سجلاً موثقاً مع ملف معدّل حقيقي محمّل.",
+  "لا يُعتمد على رقم Software وحده: يجب تطابق رقم Software + نوع ECU + الحجم بالبايت + بصمة SHA-256 للملف الأصلي المرجعي.",
+  "أي اختلاف في المحتوى عن الأصلي المرجعي يمنع نقل التعديل، وتُعرض الفروقات الحقيقية بالبايت للمراجعة فقط.",
+  "عند تطابق الملف مع الأصلي بالكامل يكون الناتج نسخة متحقق منها من الملف المعدّل، ويُسجَّل على أنه نسخة وليس نقلاً.",
+  "لا معالجة بدون محلّل خرائط ومدقق Checksum موثّق مثبت في الكود لنوع ECU؛ لا يوجد حالياً أي محلّل مثبت.",
+  "تعديلات الانبعاثات والسلامة والتشخيص (DPF/EGR/AdBlue/DTC…) محظورة.",
   "الملفات الأصلية محمية للقراءة فقط ولا يمكن استبدالها أو تعديلها.",
-  "يتم التحقق من SHA-256 للملف المعدّل قبل توليد الملف الناتج.",
-  "كل عملية فحص تُسجل في سجل العمليات.",
+  "كل عملية فحص أو معالجة تُسجل مع بصمات التدقيق.",
 ];
 
 function SettingsPage() {
-  const { resetAll, ecuTypes, software, logs } = useEcu();
+  const { resetAll, ecuTypes, software, logs, blobsHydrated } = useEcu();
   return (
     <>
       <PageHeader title="الإعدادات وبنية المحرك" />
@@ -42,12 +44,12 @@ function SettingsPage() {
             <div className="flex justify-between"><dt>المعالجة</dt><dd>محلياً داخل المتصفح</dd></div>
             <div className="flex justify-between"><dt>التجزئة</dt><dd><Mono>SHA-256 (WebCrypto)</Mono></dd></div>
           </dl>
-          <p className="mt-3 text-xs text-muted-foreground">بيانات السجلات تُحفظ على هذا الجهاز. محتوى ملفات BIN يبقى في الذاكرة خلال الجلسة الحالية فقط — جاهز لربط قاعدة بيانات SQLite محلية لاحقاً.</p>
+          <p className="mt-3 text-xs text-muted-foreground">بيانات السجلات تُحفظ في localStorage، ومحتوى ملفات BIN في IndexedDB على هذا المتصفح/الجهاز فقط (لا مزامنة سحابية). {blobsHydrated ? "التخزين الدائم للملفات مفعّل." : "التخزين الدائم للملفات غير متاح في هذا المتصفح — الملفات تبقى للجلسة الحالية فقط."}</p>
         </Card>
         <Card className="p-5 lg:col-span-2">
           <div className="mb-3 flex items-center gap-2 font-bold"><Database className="h-5 w-5 text-primary" />البيانات</div>
           <p className="text-sm text-muted-foreground"><Mono>{ecuTypes.length}</Mono> نوع ECU · <Mono>{software.length}</Mono> سوفت وير · <Mono>{logs.length}</Mono> عملية</p>
-          <Btn variant="danger" className="mt-4" onClick={() => { if (confirm("إعادة تعيين كل البيانات إلى العينات الافتراضية؟")) { resetAll(); toast.success("تمت إعادة التعيين"); } }}><RotateCcw className="h-4 w-4" />إعادة تعيين البيانات</Btn>
+          <Btn variant="danger" className="mt-4" onClick={() => { if (confirm("سيتم حذف كل سجلات Software والعمليات والإبقاء على أنواع ECU الافتراضية فقط. متابعة؟")) { resetAll(); toast.success("تمت إعادة التعيين"); } }}><RotateCcw className="h-4 w-4" />إعادة تعيين البيانات</Btn>
         </Card>
       </div>
     </>

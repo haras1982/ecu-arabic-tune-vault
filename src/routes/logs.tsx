@@ -42,7 +42,7 @@ function LogsPage() {
               const blob = l.result === "success" && l.outputBlobKey ? storage.getBlob(l.outputBlobKey) : undefined;
               return (
                 <tr key={l.id} className="border-t border-border align-top">
-                  <td className="px-4 py-3"><Mono className="font-semibold">{l.fileName}</Mono><div className="mt-0.5 max-w-xs text-xs text-muted-foreground">{l.reason}</div>
+                  <td className="px-4 py-3"><Mono className="font-semibold">{l.fileName}</Mono>{l.sample && <span className="ms-2 rounded-md bg-warning/20 px-2 py-0.5 text-[11px] font-semibold text-warning-foreground">عينة — ليست عملية حقيقية</span>}<div className="mt-0.5 max-w-xs text-xs text-muted-foreground">{l.reason}</div>
                     {l.audit && <details className="mt-2 max-w-xs text-xs"><summary className="cursor-pointer text-primary">تفاصيل التحقق</summary><div className="space-y-1 py-2">
                       <div>المرحلة: {l.audit.stage === "inspection" ? "فحص" : "معالجة"}</div>
                       <div>بصمة المدخل: <Mono>{l.audit.inputSha256}</Mono></div>

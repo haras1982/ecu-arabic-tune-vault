@@ -45,7 +45,7 @@ function LibraryPage() {
             <Card key={s.id} className="p-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <div className="flex items-center gap-2"><Mono className="text-lg font-bold">{s.softwareNumber}</Mono><span className="rounded-md bg-navy px-2 py-0.5 text-xs text-navy-foreground"><Mono>{ecu?.code ?? "?"}</Mono></span></div>
+                  <div className="flex items-center gap-2"><Mono className="text-lg font-bold">{s.softwareNumber}</Mono><span className="rounded-md bg-navy px-2 py-0.5 text-xs text-navy-foreground"><Mono>{ecu?.code ?? "?"}</Mono></span>{s.sample && <span className="rounded-md bg-warning/20 px-2 py-0.5 text-xs font-semibold text-warning-foreground" title="بصمات توضيحية بلا ملف حقيقي">عينة — ليست بيانات حقيقية</span>}</div>
                   {s.notes && <p className="mt-1 text-sm text-muted-foreground">{s.notes}</p>}
                   <p className="mt-1 text-xs text-muted-foreground">أضيف: <Mono>{fmtDate(s.createdAt)}</Mono></p>
                 </div>
@@ -69,7 +69,7 @@ function LibraryPage() {
                         <Mono className="block truncate text-muted-foreground">SHA-256: {m.sha256}</Mono>
                         <div className="mt-2 flex items-center gap-2">
                           <Btn variant="outline" className="px-2 py-1 text-xs" disabled={!m.hasData} onClick={() => dl(s, k)}><Download className="h-3.5 w-3.5" />تنزيل</Btn>
-                          {!m.hasData && <span className="text-muted-foreground">البيانات غير محمّلة في هذه الجلسة</span>}
+                          {!m.hasData && <span className="text-muted-foreground">{s.sample ? "لا يوجد ملف حقيقي لهذا السجل التوضيحي" : "الملف غير موجود في التخزين المحلي لهذا المتصفح — أعد رفعه"}</span>}
                         </div>
                       </>) : <span className="text-muted-foreground">لا يوجد ملف</span>}
                     </div>
@@ -77,7 +77,7 @@ function LibraryPage() {
                 })}
               </div>
               {s.comparison && <details className="mt-3 border-t border-border pt-3 text-xs">
-                <summary className="cursor-pointer font-semibold text-primary">نتائج المقارنة — <Mono>{s.comparison.regions.length}</Mono> منطقة · <Mono>{s.comparison.bytesChanged}</Mono> بايت متغير</summary>
+                <summary className="cursor-pointer font-semibold text-primary">نتائج المقارنة{s.comparison.version === 1 ? " (صيغة قديمة: منطقة لكل بايت)" : ""} — <Mono>{s.comparison.regions.length}</Mono> منطقة · <Mono>{s.comparison.bytesChanged}</Mono> بايت متغير</summary>
                 <p className="my-2 text-warning-foreground">فروقات ثنائية فقط؛ لم تُعتمد سلامة الخرائط أو Checksum.</p>
                 <div className="max-h-64 overflow-auto"><table className="w-full text-start"><thead><tr>{["الإزاحة", "الطول", "الأصلي HEX", "المعدّل HEX"].map((label) => <th key={label} className="p-2 text-start">{label}</th>)}</tr></thead>
                 <tbody>{s.comparison.regions.map((region) => <tr key={region.offset} className="border-t border-border"><td className="p-2"><Mono>{"0x" + region.offset.toString(16).toUpperCase()}</Mono></td><td className="p-2"><Mono>{region.length}</Mono></td><td className="max-w-48 p-2"><Mono>{region.originalHex}</Mono></td><td className="max-w-48 p-2"><Mono>{region.modifiedHex}</Mono></td></tr>)}</tbody></table></div>

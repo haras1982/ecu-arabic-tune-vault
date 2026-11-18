@@ -1,4 +1,6 @@
-export type Manufacturer = "Bosch" | "Continental" | "Delphi" | "Marelli" | "Siemens" | "Denso";
+/** Common manufacturers offered as suggestions; any non-empty name may be entered from the UI. */
+export const KNOWN_MANUFACTURERS = ["Bosch", "Continental", "Delphi", "Marelli", "Siemens", "Denso"] as const;
+export type Manufacturer = string;
 
 export interface EcuType {
   id: string;
@@ -27,10 +29,13 @@ export interface SoftwareRecord {
   notes: string;
   createdAt: string;
   comparison?: BinaryComparison;
+  /** Seed/demo record: hashes are illustrative only and no real binary exists. */
+  sample?: true;
 }
 
 export interface BinaryComparison {
-  version: 1;
+  /** v1 = legacy (each changed byte stored as its own region); v2 = contiguous changed runs. */
+  version: 1 | 2;
   originalSha256: string;
   modifiedSha256: string;
   sizeBytes: number;
@@ -66,6 +71,8 @@ export interface ProcessingLog {
   /** key into storage blob store; only set for genuinely generated outputs */
   outputBlobKey: string | null;
   audit?: OperationAudit;
+  /** Seed/demo log entry, not a real operation. */
+  sample?: true;
 }
 
 export interface BinAnalysis {
@@ -81,6 +88,18 @@ export interface BinAnalysis {
   fileNameMcus: string[];
   readable: boolean;
   error?: string;
+}
+
+/** Real byte comparison between an uploaded file and a library reference original. */
+export interface ReferenceDiff {
+  referenceSha256: string;
+  sameSize: boolean;
+  inputSizeBytes: number;
+  referenceSizeBytes: number;
+  /** Only computed when sizes are equal. */
+  bytesDiffering: number | null;
+  regionCount: number | null;
+  firstOffsets: number[];
 }
 
 export type MatchOutcome =

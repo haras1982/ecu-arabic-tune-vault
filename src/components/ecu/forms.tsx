@@ -3,7 +3,7 @@ import { Lock, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { useEcu, storage } from "@/lib/ecu/store";
 import { compareBinaries, formatSize, sha256Hex, validateBinFile } from "@/services/ecuProcessingEngine";
-import type { BinFileMeta, EcuType, Manufacturer, SoftwareRecord } from "@/services/ecuTypes";
+import { KNOWN_MANUFACTURERS, type BinFileMeta, type EcuType, type Manufacturer, type SoftwareRecord } from "@/services/ecuTypes";
 import { Btn, Field, Modal, Mono, inputCls } from "./ui";
 
 export interface PickedFile { meta: BinFileMeta; data: Uint8Array }
@@ -71,7 +71,8 @@ export function SoftwareForm({ open, onClose, record, defaults }: { open: boolea
       id: record?.id, softwareNumber: n, ecuTypeId: ecuId, notes,
       original: origMeta ? { ...origMeta, immutable: true } : null,
       modified: modMeta ? { ...modMeta, tag } : null,
-      comparison,
+      ...(comparison ? { comparison } : {}),
+      ...(record?.sample ? { sample: true as const } : {}),
     }, { original: orig?.data, modified: mod?.data });
     toast.success(record ? "تم تحديث السجل" : "تمت إضافة السوفت وير إلى المكتبة");
     onClose();
@@ -102,7 +103,6 @@ export function SoftwareForm({ open, onClose, record, defaults }: { open: boolea
   );
 }
 
-const MANS: Manufacturer[] = ["Bosch", "Continental", "Delphi", "Marelli", "Siemens", "Denso"];
 
 export function EcuForm({ open, onClose, ecu }: { open: boolean; onClose(): void; ecu?: EcuType | undefined }) {
   const { saveEcu, ecuTypes } = useEcu();
@@ -110,17 +110,19 @@ export function EcuForm({ open, onClose, ecu }: { open: boolean; onClose(): void
   const submit = (): void => {
     const code = f.code.trim();
     const kb = Number(f.sizeKb);
+    const manufacturer = f.manufacturer.trim();
     if (!code) { toast.error("أدخل رمز ECU"); return; }
+    if (!manufacturer) { toast.error("أدخل الشركة المصنعة"); return; }
     if (!Number.isFinite(kb) || kb <= 0) { toast.error("حجم الملف غير صالح"); return; }
     if (ecuTypes.some((e) => e.code.toLowerCase() === code.toLowerCase() && e.id !== ecu?.id)) { toast.error("نوع ECU مسجل مسبقاً"); return; }
-    saveEcu({ id: ecu?.id, code, manufacturer: f.manufacturer, mcu: f.mcu, expectedSizeBytes: Math.round(kb * 1024), notes: f.notes });
+    saveEcu({ id: ecu?.id, code, manufacturer, mcu: f.mcu, expectedSizeBytes: Math.round(kb * 1024), notes: f.notes });
     toast.success("تم الحفظ"); onClose();
   };
   return (
     <Modal open={open} onClose={onClose} title={ecu ? "تعديل نوع ECU" : "إضافة نوع ECU"}>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="رمز / اسم ECU"><input dir="ltr" className={inputCls + " font-mono"} value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} placeholder="EDC17C64" /></Field>
-        <Field label="الشركة المصنعة"><select dir="ltr" className={inputCls} value={f.manufacturer} onChange={(e) => setF({ ...f, manufacturer: e.target.value as Manufacturer })}>{MANS.map((m) => <option key={m}>{m}</option>)}</select></Field>
+        <Field label="الشركة المصنعة"><input dir="ltr" list="ecu-manufacturers" className={inputCls} value={f.manufacturer} onChange={(e) => setF({ ...f, manufacturer: e.target.value })} placeholder="Bosch" /><datalist id="ecu-manufacturers">{KNOWN_MANUFACTURERS.map((m) => <option key={m} value={m} />)}</datalist></Field>
         <Field label="المعمارية / MCU"><input dir="ltr" className={inputCls + " font-mono"} value={f.mcu} onChange={(e) => setF({ ...f, mcu: e.target.value })} placeholder="TriCore TC1793" /></Field>
         <Field label="الحجم القياسي (KB)"><input dir="ltr" type="number" className={inputCls + " font-mono"} value={f.sizeKb} onChange={(e) => setF({ ...f, sizeKb: e.target.value })} /></Field>
         <div className="sm:col-span-2"><Field label="ملاحظات فنية"><textarea rows={3} className={inputCls} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field></div>

@@ -7,6 +7,8 @@ const uid = (p: string) => `${p}-${Date.now().toString(36)}-${Math.random().toSt
 
 interface Ctx extends EcuDatabase {
   ready: boolean;
+  /** true once persisted binaries were loaded from durable storage (IndexedDB). */
+  blobsHydrated: boolean;
   saveEcu(e: Omit<EcuType, "id"> & { id?: string | undefined }): void;
   deleteEcu(id: string): void;
   saveSoftware(r: Omit<SoftwareRecord, "id" | "createdAt"> & { id?: string | undefined }, blobs?: { original?: Uint8Array | undefined; modified?: Uint8Array | undefined }): string;
@@ -20,14 +22,26 @@ const EcuCtx = createContext<Ctx | null>(null);
 export function EcuProvider({ children }: { children: ReactNode }) {
   const [db, setDb] = useState<EcuDatabase>(() => seedDatabase());
   const [ready, setReady] = useState(false);
-  useEffect(() => { try { setDb(svc.load()); setReady(true); } catch (error) { toast.error(String(error)); } }, []);
+  const [blobsHydrated, setBlobsHydrated] = useState(false);
+  useEffect(() => {
+    svc.onPersistError((m) => toast.error(m));
+    try { setDb(svc.load()); setReady(true); } catch (error) { toast.error(String(error)); return; }
+    let cancelled = false;
+    void svc.hydrate().then((ok) => {
+      if (cancelled) return;
+      setBlobsHydrated(ok);
+      // Only refresh availability flags; metadata itself is untouched.
+      setDb((d) => svc.withBlobAvailability(d));
+    });
+    return () => { cancelled = true; };
+  }, []);
   const update = useCallback((fn: (d: EcuDatabase) => EcuDatabase) => {
     if (!ready) throw new Error("البيانات لم تُحمّل؛ الحفظ محظور لحماية البيانات الحالية.");
     setDb((d) => { const n = fn(d); svc.save(n); return n; });
   }, [ready]);
 
   const value: Ctx = {
-    ...db, ready,
+    ...db, ready, blobsHydrated,
     saveEcu: (e) => update((d) => e.id
       ? { ...d, ecuTypes: d.ecuTypes.map((x) => (x.id === e.id ? { ...(e as EcuType) } : x)) }
       : { ...d, ecuTypes: [...d.ecuTypes, { ...e, id: uid("ecu") }] }),

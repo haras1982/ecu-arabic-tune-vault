@@ -22,8 +22,8 @@ function Dashboard() {
   const { ecuTypes, software, logs } = useEcu();
   const [swOpen, setSwOpen] = useState(false);
   const [ecuOpen, setEcuOpen] = useState(false);
-  const files = software.reduce((n, s) => n + (s.original ? 1 : 0) + (s.modified ? 1 : 0), 0);
-  const ok = logs.filter((l) => l.result === "success" && l.audit?.checksumStatus === "verified" && l.audit.outputSha256 && (l.audit.bytesChanged ?? 0) > 0).length;
+  const files = software.reduce((n, s) => n + (s.original?.hasData ? 1 : 0) + (s.modified?.hasData ? 1 : 0), 0);
+  const ok = logs.filter((l) => !l.sample && l.result === "success" && l.audit?.checksumStatus === "verified" && l.audit.outputSha256 && (l.audit.bytesChanged ?? 0) > 0).length;
   const kpis = [
     { label: "أنواع وحدات التحكم ECU", v: ecuTypes.length, icon: Cpu },
     { label: "أرقام Software المسجلة", v: software.length, icon: Hash },

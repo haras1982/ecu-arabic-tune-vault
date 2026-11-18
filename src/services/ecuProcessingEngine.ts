@@ -2,7 +2,7 @@
  * Binary inspection, multi-factor matching and output generation.
  * Pure functions over Uint8Array — swap for a native engine later.
  */
-import type { BinAnalysis, EcuType, MatchOutcome, SoftwareRecord, BinaryComparison } from "./ecuTypes";
+import type { BinAnalysis, EcuType, MatchOutcome, SoftwareRecord, BinaryComparison, ReferenceDiff } from "./ecuTypes";
 
 export async function sha256Hex(data: Uint8Array): Promise<string> {
   const buf = await crypto.subtle.digest("SHA-256", data as BufferSource);
@@ -111,22 +111,31 @@ export function matchAnalysis(a: BinAnalysis, software: SoftwareRecord[], ecus: 
 
 export interface DiffRegion { offset: number; original: Uint8Array; modified: Uint8Array }
 
-/** Byte-level diff between original and modified (same size). Adjacent changes within `gap` bytes are merged. */
+/**
+ * Byte-level diff between original and modified (same size).
+ * `gap` = maximum number of UNCHANGED bytes allowed inside one merged region (0 = only strictly contiguous changes).
+ */
 export function computeDiff(original: Uint8Array, modified: Uint8Array, gap = 8): DiffRegion[] {
   if (original.length !== modified.length) throw new Error("حجم الملف المعدّل لا يطابق الأصلي");
+  if (!Number.isInteger(gap) || gap < 0) throw new Error("قيمة gap غير صالحة");
   const regions: DiffRegion[] = [];
   let i = 0;
   while (i < original.length) {
     if (original[i] === modified[i]) { i++; continue; }
-    const start = i; let end = i, j = i;
-    while (j < original.length && j - end <= gap) { if (original[j] !== modified[j]) end = j; j++; }
+    const start = i; let end = i, j = i + 1;
+    // Previously `j - end <= gap` meant gap=0 split every contiguous run into 1-byte regions.
+    while (j < original.length && j - end <= gap + 1) { if (original[j] !== modified[j]) end = j; j++; }
     regions.push({ offset: start, original: original.slice(start, end + 1), modified: modified.slice(start, end + 1) });
     i = end + 1;
   }
   return regions;
 }
 
-export interface PatchResult { data: Uint8Array; sha256: string; regions: number; bytesChanged: number; conflicts: number[] }
+export interface PatchResult {
+  data: Uint8Array; sha256: string; regions: number; bytesChanged: number; conflicts: number[];
+  /** true when the output equals the library's modified file byte-for-byte — this is a verified copy, NOT a transfer to another version. */
+  identicalToLibraryModified: boolean;
+}
 
 /**
  * Apply the original→modified differences onto the uploaded input.
@@ -148,11 +157,12 @@ export async function applyDiff(input: Uint8Array, regions: DiffRegion[]): Promi
   let bytesChanged = 0;
   for (const r of regions) { out.set(r.modified, r.offset); for (let k = 0; k < r.original.length; k++) if (r.original[k] !== r.modified[k]) bytesChanged++; }
   if (bytesChanged === 0) throw new Error("لم يتم تغيير أي بايت فعلياً");
-  return { data: out, sha256: await sha256Hex(out), regions: regions.length, bytesChanged, conflicts };
+  return { data: out, sha256: await sha256Hex(out), regions: regions.length, bytesChanged, conflicts, identicalToLibraryModified: false };
 }
 
 /** Test helper: builds a binary of the given size with an ASCII header. */
 export function buildTestBinary(ecuCode: string, softwareNumber: string, sizeBytes: number, fill = 0xff): Uint8Array {
+  // Synthetic file for engine tests only — never a real ECU image.
   const data = new Uint8Array(sizeBytes).fill(0xff);
   const header = new TextEncoder().encode(`\0${ecuCode}\0SW:${softwareNumber}\0ECU-MASTER-TEST\0`);
   data.set(header.slice(0, sizeBytes), Math.min(0x100, Math.max(0, sizeBytes - header.length)));
@@ -175,10 +185,33 @@ export async function compareBinaries(original: Uint8Array, modified: Uint8Array
   const regions = computeDiff(original, modified, 0);
   const hex = (data: Uint8Array) => Array.from(data, (b) => b.toString(16).padStart(2, "0")).join("");
   return {
-    version: 1, originalSha256: await sha256Hex(original), modifiedSha256: await sha256Hex(modified),
-    sizeBytes: original.length, bytesChanged: regions.reduce((n, r) => n + r.original.length, 0),
+    version: 2, originalSha256: await sha256Hex(original), modifiedSha256: await sha256Hex(modified),
+    sizeBytes: original.length, bytesChanged: countDifferingBytes(original, modified),
     regions: regions.map((r) => ({ offset: r.offset, length: r.original.length, originalHex: hex(r.original), modifiedHex: hex(r.modified) })),
     comparedAt: new Date().toISOString(),
+  };
+}
+
+export function countDifferingBytes(a: Uint8Array, b: Uint8Array): number {
+  if (a.length !== b.length) throw new Error("لا يمكن عدّ الفروقات بين ملفين بحجمين مختلفين");
+  let n = 0;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) n++;
+  return n;
+}
+
+/**
+ * Real comparison of an uploaded file against a library reference original. Informational only:
+ * it never makes a file compatible and never authorises transferring a modification.
+ */
+export async function compareToReference(input: Uint8Array, reference: Uint8Array, maxOffsets = 20): Promise<ReferenceDiff> {
+  const referenceSha256 = await sha256Hex(reference);
+  const sameSize = input.length === reference.length;
+  if (!sameSize) return { referenceSha256, sameSize, inputSizeBytes: input.length, referenceSizeBytes: reference.length, bytesDiffering: null, regionCount: null, firstOffsets: [] };
+  const regions = computeDiff(reference, input, 0);
+  return {
+    referenceSha256, sameSize, inputSizeBytes: input.length, referenceSizeBytes: reference.length,
+    bytesDiffering: countDifferingBytes(reference, input), regionCount: regions.length,
+    firstOffsets: regions.slice(0, maxOffsets).map((r) => r.offset),
   };
 }
 
@@ -215,7 +248,8 @@ export async function processVerifiedModification(input: Uint8Array, original: U
   if (result.data.length !== input.length || result.sha256 === inputSha || result.sha256 !== modifiedSha) throw new Error("فشل التحقق من الملف الناتج");
   const outputCheck = await adapter.verify(new Uint8Array(original), new Uint8Array(result.data), ecu, computeDiff(original, result.data, 0));
   if (!outputCheck.allowed || !outputCheck.checksumValid) throw new Error("فشل التحقق النهائي من الملف الناتج");
-  return result;
+  // Input == reference original, so the output is necessarily the library modified file. Report it honestly as a copy.
+  return { ...result, identicalToLibraryModified: true };
 }
 
 export function processingReadiness(record: SoftwareRecord, ecu: EcuType): string | null {
