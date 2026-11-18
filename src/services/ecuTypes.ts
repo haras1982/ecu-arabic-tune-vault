@@ -20,6 +20,40 @@ export interface BinFileMeta {
   hasData: boolean;
 }
 
+/* ---------- Identifier extraction (content-based, with provenance) ---------- */
+
+export type IdentifierKind = "software" | "ecu-code" | "mcu" | "hardware" | "calibration" | "vag-sw" | "unknown-label";
+/** How the value was found. "file-name" is never sufficient for compatibility on its own. */
+export type IdentifierSource = "content-string" | "content-pattern" | "file-name";
+/** Confidence that the value means what `kind` says. */
+export type IdentifierConfidence = "high" | "medium" | "low";
+
+export interface ExtractedIdentifier {
+  kind: IdentifierKind;
+  value: string;
+  /** Byte offset in the file where the value starts; null only for file-name hits. */
+  offset: number | null;
+  source: IdentifierSource;
+  confidence: IdentifierConfidence;
+  /** Short human note on why this was classified as it was (no invented meaning). */
+  note: string;
+}
+
+export interface FileIdentitySummary {
+  fileName: string;
+  sizeBytes: number;
+  sha256: string;
+  readable: boolean;
+  error?: string;
+  identifiers: ExtractedIdentifier[];
+  /** Distinct software-number candidates proven from content (not the file name). */
+  contentSoftwareNumbers: string[];
+  /** Distinct ECU codes matched against the known types. */
+  ecuCodes: string[];
+  /** MCU signatures found in content. */
+  mcus: string[];
+}
+
 export interface SoftwareRecord {
   id: string;
   softwareNumber: string;
@@ -29,8 +63,36 @@ export interface SoftwareRecord {
   notes: string;
   createdAt: string;
   comparison?: BinaryComparison;
+  /** Additional reference/similar/unknown files kept under this software, never auto-merged or treated as compatible. */
+  references?: ReferenceFile[];
   /** Seed/demo record: hashes are illustrative only and no real binary exists. */
   sample?: true;
+}
+
+/** Explicit, user-assigned status of a stored file. Never inferred from the file name. */
+export type FileStatus = "original_verified" | "modified_verified" | "reference" | "similar" | "unknown";
+
+export const FILE_STATUS_LABELS: Record<FileStatus, string> = {
+  original_verified: "أصلي موثّق",
+  modified_verified: "معدّل موثّق",
+  reference: "مرجعي",
+  similar: "مشابه (غير مثبت)",
+  unknown: "غير معروف",
+};
+
+/** A reference file attached under a software record, with its own status and blob key suffix. */
+export interface ReferenceFile {
+  id: string;
+  fileName: string;
+  sizeBytes: number;
+  sha256: string;
+  status: FileStatus;
+  /** Where the file came from (tool, bench read, client, …) — free text, user-provided. */
+  source: string;
+  notes: string;
+  addedAt: string;
+  hasData: boolean;
+  identifiers?: ExtractedIdentifier[];
 }
 
 export interface BinaryComparison {
@@ -158,3 +220,53 @@ export type MatchOutcome =
   | { kind: "S"; analysis: BinAnalysis; record: SoftwareRecord; ecu: EcuType }
   | { kind: "B"; analysis: BinAnalysis; softwareNumber: string | null; ecuCode: string | null }
   | { kind: "C"; analysis: BinAnalysis; reasons: string[]; record?: SoftwareRecord; ecu?: EcuType };
+
+
+/* ---------- Compatibility engine (separate from comparison) ---------- */
+
+export type CompatVerdict = "compatible" | "conditional" | "rejected" | "unknown";
+
+export const COMPAT_VERDICT_LABELS: Record<CompatVerdict, string> = {
+  compatible: "متوافق",
+  conditional: "يحتاج تحقق إضافي",
+  rejected: "مرفوض",
+  unknown: "أدلة غير كافية",
+};
+
+/** One independently-evaluated compatibility level. */
+export interface CompatLevel {
+  id: string;
+  label: string;
+  /** pass = evidence of match; fail = evidence against / policy violation; unknown = no evidence either way. */
+  status: "pass" | "fail" | "unknown";
+  detail: string;
+  /** When true, a fail here forces overall "rejected" (hard gate), not just "conditional". */
+  gating: boolean;
+}
+
+export interface CompatResult {
+  verdict: CompatVerdict;
+  levels: CompatLevel[];
+  summary: string;
+}
+
+/* ---------- Audit log ---------- */
+
+export type AuditAction =
+  | "upload" | "analyze" | "compare" | "compatibility" | "reject"
+  | "rule-create" | "rule-update" | "rule-delete"
+  | "process-start" | "process-reject" | "process-success" | "download";
+
+export interface AuditEntry {
+  id: string;
+  action: AuditAction;
+  at: string;
+  /** Short human summary (Arabic). */
+  summary: string;
+  /** File names involved, if any. */
+  fileNames?: string[];
+  /** SHA-256 fingerprints involved (reference integrity). */
+  sha256?: string[];
+  /** Verdict/result string when relevant. */
+  outcome?: string;
+}

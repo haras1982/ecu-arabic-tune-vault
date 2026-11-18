@@ -73,3 +73,5 @@ export function PageHeader({ title, sub, actions }: { title: string; sub?: strin
 }
 
 export const fmtDate = (iso: string) => new Date(iso).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short", timeZone: "UTC" });
+
+export const formatPercent = (p: number) => (p === 0 ? "0%" : p < 0.001 ? "<0.001%" : p.toFixed(p < 1 ? 4 : 2) + "%");

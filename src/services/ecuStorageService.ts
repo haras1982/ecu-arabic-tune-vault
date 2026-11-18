@@ -3,7 +3,7 @@
  * and written through to IndexedDB so uploaded originals/modified files survive reloads.
  * Replace this module (same interface) with a SQLite/Electron backend later without touching UI code.
  */
-import type { EcuType, ProcessingLog, ProcessingProfile, SoftwareRecord } from "./ecuTypes";
+import type { AuditEntry, EcuType, ProcessingLog, ProcessingProfile, SoftwareRecord } from "./ecuTypes";
 
 export interface EcuDatabase {
   ecuTypes: EcuType[];
@@ -11,6 +11,8 @@ export interface EcuDatabase {
   logs: ProcessingLog[];
   /** Added in a later version; older saved databases get an empty list (nothing else changes). */
   profiles: ProcessingProfile[];
+  /** Audit trail; older saved databases get an empty list. */
+  audit: AuditEntry[];
 }
 
 export interface EcuStorageService {
@@ -102,7 +104,7 @@ export function seedDatabase(): EcuDatabase {
   // No invented software records or operation logs: every record must come from a real uploaded file.
   const software: SoftwareRecord[] = [];
   const logs: ProcessingLog[] = [];
-  return ensureSupportedTypes({ ecuTypes, software, logs, profiles: [] });
+  return ensureSupportedTypes({ ecuTypes, software, logs, profiles: [], audit: [] });
 }
 
 export const ecuStorageService: EcuStorageService = {
@@ -111,8 +113,8 @@ export const ecuStorageService: EcuStorageService = {
     try {
       const raw = localStorage.getItem(KEY);
       if (raw) {
-        const parsed = JSON.parse(raw) as Omit<EcuDatabase, "profiles"> & { profiles?: ProcessingProfile[] };
-        const db: EcuDatabase = { ...parsed, profiles: parsed.profiles ?? [] };
+        const parsed = JSON.parse(raw) as Omit<EcuDatabase, "profiles" | "audit"> & { profiles?: ProcessingProfile[]; audit?: AuditEntry[] };
+        const db: EcuDatabase = { ...parsed, profiles: parsed.profiles ?? [], audit: parsed.audit ?? [] };
         // Keep output keys and all historical records, even when bytes are unavailable.
         return ensureSupportedTypes(flagLegacySamples(ecuStorageService.withBlobAvailability(db)));
       }
@@ -163,6 +165,7 @@ export const ecuStorageService: EcuStorageService = {
         ...s,
         original: s.original ? { ...s.original, hasData: blobs.has(`${s.id}:original`) } : null,
         modified: s.modified ? { ...s.modified, hasData: blobs.has(`${s.id}:modified`) } : null,
+        ...(s.references ? { references: s.references.map((r) => ({ ...r, hasData: blobs.has(`${s.id}:ref:${r.id}`) })) } : {}),
       })),
     };
   },

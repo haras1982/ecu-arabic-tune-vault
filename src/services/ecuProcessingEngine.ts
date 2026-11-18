@@ -7,6 +7,7 @@ import { evaluateTransfer as evaluateTransferCore, profilesFor, testProfileOnRef
 
 export { profilesFor, testProfileOnReference, validateProfileShape, type TransferDecision };
 export { CHECKSUM_ALGORITHMS, computeChecksum, readStoredChecksum, verifyRule } from "./ecuChecksum";
+export { extractIdentifiers, identifyFile } from "./ecuIdentify";
 
 export async function sha256Hex(data: Uint8Array): Promise<string> {
   const buf = await crypto.subtle.digest("SHA-256", data as BufferSource);

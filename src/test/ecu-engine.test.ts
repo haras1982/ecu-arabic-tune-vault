@@ -39,7 +39,7 @@ describe("seed data", () => {
         { id: "sw-1", softwareNumber: SW, ecuTypeId: "ecu-1", notes: "", createdAt: "", original: { fileName: "a", sizeBytes: 1, sha256: "9f2c1b7a4e5d8c3f0a6b1e2d7c9f4a8b3e5d1c0f7a2b6e9d4c8f1a3b5e7d9c2f", uploadedAt: "", hasData: false, immutable: true }, modified: null },
         { id: "sw-1x", softwareNumber: "1", ecuTypeId: "ecu-1", notes: "", createdAt: "", original: null, modified: null },
       ],
-      profiles: [],
+      profiles: [], audit: [],
       logs: [{ id: "log-1", fileName: "golf7_read.bin", sizeBytes: 1, softwareNumber: null, ecuCode: null, result: "success", reason: "", createdAt: "", outputFileName: null, outputBlobKey: null }],
     };
     const out = flagLegacySamples(legacy);
@@ -197,7 +197,7 @@ describe("storage", () => {
   });
   it("withBlobAvailability only changes hasData flags", () => {
     ecuStorageService.putBlob("sw-av:original", new Uint8Array([1]));
-    const d: EcuDatabase = { ecuTypes: [], logs: [], profiles: [], software: [{ id: "sw-av", softwareNumber: "x", ecuTypeId: "e", notes: "n", createdAt: "c", original: { fileName: "f", sizeBytes: 1, sha256: "s", uploadedAt: "u", hasData: false, immutable: true }, modified: { fileName: "g", sizeBytes: 1, sha256: "t", uploadedAt: "u", hasData: true, tag: "T" } }] };
+    const d: EcuDatabase = { ecuTypes: [], logs: [], profiles: [], audit: [], software: [{ id: "sw-av", softwareNumber: "x", ecuTypeId: "e", notes: "n", createdAt: "c", original: { fileName: "f", sizeBytes: 1, sha256: "s", uploadedAt: "u", hasData: false, immutable: true }, modified: { fileName: "g", sizeBytes: 1, sha256: "t", uploadedAt: "u", hasData: true, tag: "T" } }] };
     const out = ecuStorageService.withBlobAvailability(d).software[0]!;
     expect(out.original?.hasData).toBe(true); expect(out.modified?.hasData).toBe(false);
     expect(out.notes).toBe("n"); expect(out.original?.sha256).toBe("s");

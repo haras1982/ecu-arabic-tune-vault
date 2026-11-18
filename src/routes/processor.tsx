@@ -29,7 +29,7 @@ export const Route = createFileRoute("/processor")({
 });
 
 function ProcessorPage() {
-  const { ecuTypes, software, profiles, addLog, saveSoftware } = useEcu();
+  const { ecuTypes, software, profiles, addLog, addAudit, saveSoftware } = useEcu();
   const selection = useRef(0);
   const [busy, setBusy] = useState(false);
   const [drag, setDrag] = useState(false);
@@ -51,6 +51,7 @@ function ProcessorPage() {
       const m = matchAnalysis(a, software, ecuTypes, (r) => storage.hasBlob(`${r.id}:modified`));
       setInput({ data, meta: { fileName, sizeBytes: a.sizeBytes, sha256: a.sha256, uploadedAt: new Date().toISOString(), hasData: true } });
       setOut(m);
+      addAudit({ action: "analyze", summary: `تحليل ${fileName}: ${a.detectedEcuCodes.join("/") || "—"} / ${a.detectedSoftwareNumbers.join(",") || "رقم Software غير موجود"}`, fileNames: [fileName], sha256: [a.sha256] });
       const rec = m.kind === "B" ? undefined : m.record;
       const ori = rec ? storage.getBlob(`${rec.id}:original`) : undefined;
       const mod = rec ? storage.getBlob(`${rec.id}:modified`) : undefined;
@@ -76,6 +77,8 @@ function ProcessorPage() {
         outputFileName: null, outputBlobKey: null,
         audit: { stage: "inspection", inputSha256: a.sha256, checksumStatus: "unverified", ...referenceAudit(rec), ...(dec ? { checks: dec.checks, mode: dec.mode } : {}), ...(dec?.profile ? { profileId: dec.profile.id } : {}) },
       });
+      if (dec && !dec.allowed) addAudit({ action: "process-reject", summary: `رفض معالجة ${fileName}: ${failed.map((c) => c.label).join("، ") || "المرجع غير محمّل"}`, fileNames: [fileName] });
+      else if (m.kind === "C") addAudit({ action: "reject", summary: `رفض ${fileName}: ${m.reasons[0] ?? "غير متوافق"}`, fileNames: [fileName] });
     } catch (e) { toast.error("تعذر قراءة الملف: " + (e as Error).message); }
     if (ticket === selection.current) setBusy(false);
   };
@@ -89,6 +92,7 @@ function ProcessorPage() {
     try { data = new Uint8Array(await f.arrayBuffer()); }
     catch (e) { toast.error(`فشل قراءة الملف "${f.name}" من الجهاز: ${(e as Error).message || "خطأ غير معروف"}`); return; }
     if (data.length !== f.size) { toast.error(`قراءة ناقصة: تم قراءة ${data.length} من ${f.size} بايت`); return; }
+    addAudit({ action: "upload", summary: `رفع ${f.name.trim()} (${data.length.toLocaleString("en")} بايت)`, fileNames: [f.name.trim()] });
     await run(f.name.trim(), data, ticket);
   };
   const generate = (): void => {
@@ -104,6 +108,7 @@ function ProcessorPage() {
       outputFileName: name, outputBlobKey: key,
       audit: { stage: "processing", inputSha256: input.meta.sha256, ...referenceAudit(r), outputSha256: o.sha256, outputSizeBytes: o.data.length, bytesChanged: o.bytesFromModified, regionOffsets: o.changedOffsets, checksumStatus: "verified", profileId: decision.profile.id, checks: decision.checks, mode: decision.mode },
     });
+    addAudit({ action: "process-success", summary: `توليد ${name} بقواعد "${decision.profile.name}" (${decision.mode === "copy" ? "نسخة متحقق منها" : o.bytesFromModified + " بايت منقولة"})`, fileNames: [input.meta.fileName, name], sha256: [o.sha256], outcome: decision.mode });
     setDone({ name, data: o.data, sha: o.sha256 });
     toast.success("تم توليد الملف من ملفك الجديد");
   };
@@ -153,7 +158,7 @@ function ProcessorPage() {
               {decision?.allowed && (
                 <div className="mt-5 flex flex-wrap items-center gap-3">
                   {!done ? <Btn disabled={busy} onClick={generate}><ShieldCheck className="h-4 w-4" />توليد الملف الناتج</Btn>
-                    : <Btn variant="navy" onClick={() => downloadBytes(done.data, done.name)}><Download className="h-4 w-4" />تنزيل <Mono>{done.name}</Mono></Btn>}
+                    : <Btn variant="navy" onClick={() => { downloadBytes(done.data, done.name); addAudit({ action: "download", summary: `تنزيل ${done.name}`, fileNames: [done.name], sha256: [done.sha] }); }}><Download className="h-4 w-4" />تنزيل <Mono>{done.name}</Mono></Btn>}
                   <span className="text-xs text-muted-foreground">يُبنى الناتج من ملفك الجديد؛ ملفك والملفات المرجعية لا تُعدَّل.</span>
                 </div>
               )}

@@ -27,7 +27,7 @@ type RegionDraft = { id: string; label: string; start: string; end: string };
 type RuleDraft = { id: string; label: string; algorithm: ChecksumAlgorithm; ranges: string; storeOffset: string; storeEndian: "be" | "le"; complement: ChecksumComplement };
 
 function ProfilesPage() {
-  const { profiles, ecuTypes, software, deleteProfile, saveProfile } = useEcu();
+  const { profiles, ecuTypes, software, deleteProfile, saveProfile, addAudit } = useEcu();
   const [edit, setEdit] = useState<{ p?: ProcessingProfile } | null>(null);
   const [del, setDel] = useState<ProcessingProfile | null>(null);
   const [test, setTest] = useState<ProcessingProfile | null>(null);
@@ -39,6 +39,7 @@ function ProfilesPage() {
       if (!raw.name || !raw.ecuTypeId || !Array.isArray(raw.softwareNumbers) || !Array.isArray(raw.calibrationRegions) || !Array.isArray(raw.checksumRules)) throw new Error("ملف JSON لا يحتوي ملف قواعد صالحاً");
       if (!ecuTypes.some((e) => e.id === raw.ecuTypeId)) throw new Error("نوع ECU في الملف غير موجود في هذا البرنامج");
       saveProfile({ name: raw.name, ecuTypeId: raw.ecuTypeId, softwareNumbers: raw.softwareNumbers, calibrationRegions: raw.calibrationRegions, identityRegions: raw.identityRegions ?? [], checksumRules: raw.checksumRules, source: raw.source ?? "", notes: raw.notes ?? "" });
+      addAudit({ action: "rule-create", summary: `استيراد ملف قواعد "${raw.name}"` });
       toast.success("تم استيراد ملف القواعد");
     } catch (e) { toast.error((e as Error).message); }
   };
@@ -82,7 +83,7 @@ function ProfilesPage() {
       </div>
       {edit && <ProfileEditor profile={edit.p} onClose={() => setEdit(null)} />}
       {test && <ProfileTester profile={test} software={software.filter((s) => s.ecuTypeId === test.ecuTypeId)} onClose={() => setTest(null)} />}
-      <ConfirmModal open={!!del} onClose={() => setDel(null)} onConfirm={() => del && deleteProfile(del.id)} text={`حذف ملف القواعد "${del?.name ?? ""}"؟ لن تُحذف أي ملفات BIN.`} />
+      <ConfirmModal open={!!del} onClose={() => setDel(null)} onConfirm={() => { if (del) { deleteProfile(del.id); addAudit({ action: "rule-delete", summary: `حذف ملف قواعد "${del.name}"` }); } }} text={`حذف ملف القواعد "${del?.name ?? ""}"؟ لن تُحذف أي ملفات BIN.`} />
     </>
   );
 }
@@ -113,7 +114,7 @@ function ProfileTester({ profile, software, onClose }: { profile: ProcessingProf
 }
 
 function ProfileEditor({ profile, onClose }: { profile?: ProcessingProfile | undefined; onClose(): void }) {
-  const { ecuTypes, profiles, saveProfile } = useEcu();
+  const { ecuTypes, profiles, saveProfile, addAudit } = useEcu();
   const [name, setName] = useState(profile?.name ?? "");
   const [ecuTypeId, setEcuTypeId] = useState(profile?.ecuTypeId ?? ecuTypes[0]?.id ?? "");
   const [sw, setSw] = useState(profile?.softwareNumbers.join(", ") ?? "");
@@ -156,6 +157,7 @@ function ProfileEditor({ profile, onClose }: { profile?: ProcessingProfile | und
     if (clash) { toast.error(`رقم Software مغطى مسبقاً بملف القواعد "${clash.name}" لنفس ECU`); return; }
     const { createdAt: _c, updatedAt: _u, id: _i, ...rest } = p;
     saveProfile({ ...rest, ...(profile ? { id: profile.id } : {}) });
+    addAudit({ action: profile ? "rule-update" : "rule-create", summary: `${profile ? "تعديل" : "إنشاء"} ملف قواعد "${p.name}"${issues.length ? " (مسودة غير مكتملة)" : ""}` });
     toast.success(issues.length ? "تم الحفظ كمسودة غير مكتملة — المعالجة ستبقى مرفوضة" : "تم حفظ ملف القواعد");
     onClose();
   };

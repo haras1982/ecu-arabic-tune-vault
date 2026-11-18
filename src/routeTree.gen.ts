@@ -10,6 +10,9 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AuditRouteImport } from './routes/audit'
+import { Route as CompareRouteImport } from './routes/compare'
+import { Route as CompatibilityRouteImport } from './routes/compatibility'
 import { Route as EcuTypesRouteImport } from './routes/ecu-types'
 import { Route as LibraryRouteImport } from './routes/library'
 import { Route as LogsRouteImport } from './routes/logs'
@@ -20,6 +23,21 @@ import { Route as SettingsRouteImport } from './routes/settings'
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuditRoute = AuditRouteImport.update({
+  id: '/audit',
+  path: '/audit',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CompareRoute = CompareRouteImport.update({
+  id: '/compare',
+  path: '/compare',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CompatibilityRoute = CompatibilityRouteImport.update({
+  id: '/compatibility',
+  path: '/compatibility',
   getParentRoute: () => rootRouteImport,
 } as any)
 const EcuTypesRoute = EcuTypesRouteImport.update({
@@ -55,6 +73,9 @@ const SettingsRoute = SettingsRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/audit': typeof AuditRoute
+  '/compare': typeof CompareRoute
+  '/compatibility': typeof CompatibilityRoute
   '/ecu-types': typeof EcuTypesRoute
   '/library': typeof LibraryRoute
   '/logs': typeof LogsRoute
@@ -64,6 +85,9 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/audit': typeof AuditRoute
+  '/compare': typeof CompareRoute
+  '/compatibility': typeof CompatibilityRoute
   '/ecu-types': typeof EcuTypesRoute
   '/library': typeof LibraryRoute
   '/logs': typeof LogsRoute
@@ -74,6 +98,9 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/audit': typeof AuditRoute
+  '/compare': typeof CompareRoute
+  '/compatibility': typeof CompatibilityRoute
   '/ecu-types': typeof EcuTypesRoute
   '/library': typeof LibraryRoute
   '/logs': typeof LogsRoute
@@ -85,6 +112,9 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/audit'
+    | '/compare'
+    | '/compatibility'
     | '/ecu-types'
     | '/library'
     | '/logs'
@@ -94,6 +124,9 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/audit'
+    | '/compare'
+    | '/compatibility'
     | '/ecu-types'
     | '/library'
     | '/logs'
@@ -103,6 +136,9 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/audit'
+    | '/compare'
+    | '/compatibility'
     | '/ecu-types'
     | '/library'
     | '/logs'
@@ -113,6 +149,9 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AuditRoute: typeof AuditRoute
+  CompareRoute: typeof CompareRoute
+  CompatibilityRoute: typeof CompatibilityRoute
   EcuTypesRoute: typeof EcuTypesRoute
   LibraryRoute: typeof LibraryRoute
   LogsRoute: typeof LogsRoute
@@ -128,6 +167,27 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/audit': {
+      id: '/audit'
+      path: '/audit'
+      fullPath: '/audit'
+      preLoaderRoute: typeof AuditRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/compare': {
+      id: '/compare'
+      path: '/compare'
+      fullPath: '/compare'
+      preLoaderRoute: typeof CompareRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/compatibility': {
+      id: '/compatibility'
+      path: '/compatibility'
+      fullPath: '/compatibility'
+      preLoaderRoute: typeof CompatibilityRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/ecu-types': {
@@ -177,6 +237,9 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AuditRoute: AuditRoute,
+  CompareRoute: CompareRoute,
+  CompatibilityRoute: CompatibilityRoute,
   EcuTypesRoute: EcuTypesRoute,
   LibraryRoute: LibraryRoute,
   LogsRoute: LogsRoute,

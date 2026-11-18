@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { ecuStorageService as svc, seedDatabase, type EcuDatabase } from "@/services/ecuStorageService";
-import type { EcuType, ProcessingLog, ProcessingProfile, SoftwareRecord } from "@/services/ecuTypes";
+import type { AuditEntry, EcuType, ProcessingLog, ProcessingProfile, ReferenceFile, SoftwareRecord } from "@/services/ecuTypes";
 import { toast } from "sonner";
 
 const uid = (p: string) => `${p}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
@@ -16,6 +16,13 @@ interface Ctx extends EcuDatabase {
   addLog(l: Omit<ProcessingLog, "id" | "createdAt">): void;
   saveProfile(p: Omit<ProcessingProfile, "id" | "createdAt" | "updatedAt"> & { id?: string | undefined }): string;
   deleteProfile(id: string): void;
+  /** Append an audit entry (deduped against identical consecutive entries within 2s). */
+  addAudit(a: Omit<AuditEntry, "id" | "at">): void;
+  /** Attach a reference/similar/unknown file under a software record (never merged/auto-compatible). */
+  addReferenceFile(softwareId: string, ref: Omit<ReferenceFile, "id" | "addedAt" | "hasData">, data: Uint8Array): string;
+  /** Change a reference file's status/notes/source (not its bytes). */
+  updateReferenceFile(softwareId: string, refId: string, patch: Partial<Pick<ReferenceFile, "status" | "notes" | "source">>): void;
+  deleteReferenceFile(softwareId: string, refId: string): void;
   resetAll(): void;
 }
 
@@ -76,6 +83,27 @@ export function EcuProvider({ children }: { children: ReactNode }) {
     },
     deleteSoftware: (id) => { svc.deleteBlob(`${id}:original`); svc.deleteBlob(`${id}:modified`); update((d) => ({ ...d, software: d.software.filter((s) => s.id !== id) })); },
     addLog: (l) => update((d) => ({ ...d, logs: [{ ...l, id: uid("log"), createdAt: new Date().toISOString() }, ...d.logs] })),
+    addAudit: (a) => update((d) => {
+      const at = new Date().toISOString();
+      const last = d.audit[0];
+      if (last && last.action === a.action && last.summary === a.summary && Date.now() - new Date(last.at).getTime() < 2000) return d;
+      return { ...d, audit: [{ ...a, id: uid("aud"), at }, ...d.audit].slice(0, 2000) };
+    }),
+    addReferenceFile: (softwareId, ref, data) => {
+      if (!ready) throw new Error("البيانات لم تُحمّل بعد");
+      const refId = uid("ref");
+      svc.putBlob(`${softwareId}:ref:${refId}`, data);
+      const full: ReferenceFile = { ...ref, id: refId, addedAt: new Date().toISOString(), hasData: true };
+      update((d) => ({ ...d, software: d.software.map((s) => (s.id === softwareId ? { ...s, references: [...(s.references ?? []), full] } : s)) }));
+      return refId;
+    },
+    updateReferenceFile: (softwareId, refId, patch) => update((d) => ({
+      ...d, software: d.software.map((s) => (s.id === softwareId ? { ...s, references: (s.references ?? []).map((r) => (r.id === refId ? { ...r, ...patch } : r)) } : s)),
+    })),
+    deleteReferenceFile: (softwareId, refId) => {
+      svc.deleteBlob(`${softwareId}:ref:${refId}`);
+      update((d) => ({ ...d, software: d.software.map((s) => (s.id === softwareId ? { ...s, references: (s.references ?? []).filter((r) => r.id !== refId) } : s)) }));
+    },
     resetAll: () => { const s = seedDatabase(); svc.save(s); setDb(s); },
   };
   return <EcuCtx.Provider value={value}>{children}</EcuCtx.Provider>;
