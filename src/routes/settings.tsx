@@ -1,6 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Database, RotateCcw, ShieldCheck, Cog } from "lucide-react";
+import { useRef, useState } from "react";
+import { Database, RotateCcw, ShieldCheck, Cog, Download, FileCheck2 } from "lucide-react";
 import { toast } from "sonner";
+import {
+  createBackupFromBrowser,
+  sha256Hex,
+  verifyBackup,
+  type BackupVerification,
+} from "@/services/ecuBackup";
 import { useEcu } from "@/lib/ecu/store";
 import { Btn, Card, Mono, PageHeader } from "@/components/ecu/ui";
 
@@ -29,6 +36,173 @@ const RULES = [
   "الملفات الأصلية محمية للقراءة فقط ولا يمكن استبدالها أو تعديلها.",
   "كل عملية فحص أو معالجة تُسجل مع بصمات التدقيق.",
 ];
+
+interface BackupReport {
+  title: string;
+  fileName: string;
+  zipSha256: string;
+  zipBytes: number;
+  verification: BackupVerification;
+}
+
+function BackupCard() {
+  const [busy, setBusy] = useState(false);
+  const [report, setReport] = useState<BackupReport | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  async function exportBackup() {
+    setBusy(true);
+    setFailure(null);
+    try {
+      const { bytes, fileName } = await createBackupFromBrowser();
+      // Read the produced archive back and verify it before offering it as a valid backup.
+      const verification = await verifyBackup(bytes);
+      const zipSha256 = await sha256Hex(bytes);
+      setReport({
+        title: "نتيجة التصدير",
+        fileName,
+        zipSha256,
+        zipBytes: bytes.length,
+        verification,
+      });
+      if (!verification.ok) {
+        toast.error("فشل التحقق من النسخة الاحتياطية — لم يتم تنزيلها.");
+        return;
+      }
+      const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/zip" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      toast.success("تم تصدير النسخة الاحتياطية والتحقق منها");
+    } catch (e) {
+      setFailure(`تعذر التصدير: ${(e as Error).message}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function verifyFile(file: File) {
+    setBusy(true);
+    setFailure(null);
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const verification = await verifyBackup(bytes);
+      setReport({
+        title: "نتيجة التحقق من الملف",
+        fileName: file.name,
+        zipSha256: await sha256Hex(bytes),
+        zipBytes: bytes.length,
+        verification,
+      });
+    } catch (e) {
+      setFailure(`تعذر قراءة الملف: ${(e as Error).message}`);
+    } finally {
+      setBusy(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  }
+
+  const v = report?.verification;
+  return (
+    <Card className="p-5 lg:col-span-2" data-testid="backup-card">
+      <div className="mb-3 flex items-center gap-2 font-bold">
+        <Download className="h-5 w-5 text-primary" />
+        نسخة احتياطية كاملة
+      </div>
+      <p className="text-sm text-muted-foreground">
+        تصدير كل بيانات هذا المتصفح (السجلات في localStorage وملفات BIN في IndexedDB) في ملف ZIP
+        واحد مع بصمة SHA-256 لكل ملف. العملية للقراءة فقط ولا تغيّر ولا تحذف أي بيانات.
+      </p>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <Btn onClick={exportBackup} disabled={busy} data-testid="backup-export">
+          <Download className="h-4 w-4" />
+          تصدير نسخة احتياطية كاملة
+        </Btn>
+        <Btn
+          variant="outline"
+          onClick={() => fileRef.current?.click()}
+          disabled={busy}
+          data-testid="backup-verify-btn"
+        >
+          <FileCheck2 className="h-4 w-4" />
+          التحقق من ملف نسخة احتياطية
+        </Btn>
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".zip,application/zip"
+          className="hidden"
+          data-testid="backup-verify-input"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) void verifyFile(f);
+          }}
+        />
+      </div>
+      {failure && (
+        <p className="mt-3 text-sm font-semibold text-destructive" data-testid="backup-failure">
+          {failure}
+        </p>
+      )}
+      {report && v && (
+        <div
+          className="mt-4 space-y-2 rounded-lg border border-border p-4 text-sm"
+          data-testid="backup-report"
+        >
+          <div className="font-bold" data-testid="backup-status">
+            {report.title}: {v.ok ? "سليمة ✔" : "فشل ✘"}
+          </div>
+          <dl className="grid gap-1 sm:grid-cols-2">
+            <div>
+              الملف: <Mono>{report.fileName}</Mono>
+            </div>
+            <div>
+              حجم الأرشيف: <Mono>{report.zipBytes}</Mono> بايت
+            </div>
+            <div className="sm:col-span-2">
+              SHA-256 للأرشيف: <Mono>{report.zipSha256}</Mono>
+            </div>
+            {v.counts && (
+              <div className="sm:col-span-2" data-testid="backup-counts">
+                السجلات: <Mono>{v.counts.ecuTypes}</Mono> نوع ECU · <Mono>{v.counts.software}</Mono>{" "}
+                سوفت وير · <Mono>{v.counts.logs}</Mono> عملية · <Mono>{v.counts.profiles}</Mono> ملف
+                قواعد · <Mono>{v.counts.audit}</Mono> سطر تدقيق ·{" "}
+                <Mono>{v.counts.comparisons}</Mono> مقارنة محفوظة
+              </div>
+            )}
+            <div className="sm:col-span-2" data-testid="backup-files">
+              ملفات BIN: <Mono>{v.files.verified}</Mono> من <Mono>{v.files.total}</Mono> تم التحقق
+              من بصمتها ({v.files.bytes} بايت)
+            </div>
+            <div className="sm:col-span-2">
+              مطابقة السجلات: <Mono>{v.crossCheck.present}</Mono> من{" "}
+              <Mono>{v.crossCheck.expectedFromMetadata}</Mono> ملف مذكور في السجلات موجود في النسخة
+            </div>
+          </dl>
+          {v.errors.length > 0 && (
+            <ul className="list-disc ps-5 text-destructive" data-testid="backup-errors">
+              {v.errors.map((m) => (
+                <li key={m}>{m}</li>
+              ))}
+            </ul>
+          )}
+          {v.warnings.length > 0 && (
+            <ul className="list-disc ps-5 text-muted-foreground" data-testid="backup-warnings">
+              {v.warnings.map((m) => (
+                <li key={m}>{m}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </Card>
+  );
+}
 
 function SettingsPage() {
   const { resetAll, ecuTypes, software, logs, blobsHydrated } = useEcu();
@@ -114,6 +288,7 @@ function SettingsPage() {
             إعادة تعيين البيانات
           </Btn>
         </Card>
+        <BackupCard />
       </div>
     </>
   );

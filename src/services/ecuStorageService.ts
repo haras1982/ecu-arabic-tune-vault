@@ -37,6 +37,25 @@ export interface EcuStorageService {
   withBlobAvailability(db: EcuDatabase): EcuDatabase;
   /** Called when a durable write/delete fails (memory copy is still valid for this session). */
   onPersistError(cb: (message: string) => void): void;
+  /** Read-only: the exact raw string stored in localStorage (null when nothing is stored). */
+  readRawDatabase(): string | null;
+  /** Read-only: every binary currently in IndexedDB and/or memory. Never writes or deletes. */
+  exportAllBlobs(): Promise<ExportedBlob[]>;
+}
+
+export interface ExportedBlob {
+  key: string;
+  data: Uint8Array;
+  /** Where the bytes were found. */
+  source: "idb" | "memory" | "both";
+  /** True when IndexedDB and memory both hold the key but with different bytes. */
+  conflict: boolean;
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
 }
 
 const KEY = "ecu-master-lab-db-v1";
@@ -301,5 +320,41 @@ export const ecuStorageService: EcuStorageService = {
   },
   onPersistError(cb) {
     persistErrorCb = cb;
+  },
+  readRawDatabase() {
+    if (typeof window === "undefined") return null;
+    return localStorage.getItem(KEY);
+  },
+  async exportAllBlobs() {
+    const fromIdb = new Map<string, Uint8Array>();
+    const idb = await openIdb();
+    if (idb) {
+      await new Promise<void>((resolve, reject) => {
+        const tx = idb.transaction(IDB_STORE, "readonly");
+        const req = tx.objectStore(IDB_STORE).openCursor();
+        req.onsuccess = () => {
+          const cur = req.result;
+          if (!cur) return;
+          const v = cur.value as unknown;
+          if (v instanceof Uint8Array) fromIdb.set(String(cur.key), new Uint8Array(v));
+          else if (v instanceof ArrayBuffer)
+            fromIdb.set(String(cur.key), new Uint8Array(v.slice(0)));
+          cur.continue();
+        };
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(new Error(tx.error?.message ?? "تعذر قراءة IndexedDB"));
+      });
+    }
+    const keys = new Set<string>([...fromIdb.keys(), ...blobs.keys()]);
+    const out: ExportedBlob[] = [];
+    for (const key of [...keys].sort()) {
+      const a = fromIdb.get(key);
+      const b = blobs.get(key);
+      if (a && b)
+        out.push({ key, data: new Uint8Array(b), source: "both", conflict: !sameBytes(a, b) });
+      else if (b) out.push({ key, data: new Uint8Array(b), source: "memory", conflict: false });
+      else if (a) out.push({ key, data: a, source: "idb", conflict: false });
+    }
+    return out;
   },
 };
