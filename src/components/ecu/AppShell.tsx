@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import { Bell, Cpu, FileCog, LayoutDashboard, Library, ScrollText, Search, Settings, Upload, PanelRightClose, PanelRightOpen } from "lucide-react";
+import { Bell, Cpu, FileCog, LayoutDashboard, Library, ScrollText, Search, Settings, Upload, PanelRightClose, PanelRightOpen, ListChecks } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useEcu } from "@/lib/ecu/store";
 import { Mono } from "./ui";
@@ -9,6 +9,7 @@ const NAV = [
   { to: "/", label: "لوحة التحكم", icon: LayoutDashboard },
   { to: "/processor", label: "معالجة ملفات BIN", icon: FileCog },
   { to: "/library", label: "مكتبة السوفت وير", icon: Library },
+  { to: "/profiles", label: "قواعد المعالجة", icon: ListChecks },
   { to: "/ecu-types", label: "إدارة أنواع ECU", icon: Cpu },
   { to: "/logs", label: "سجل العمليات", icon: ScrollText },
   { to: "/settings", label: "الإعدادات وبنية المحرك", icon: Settings },

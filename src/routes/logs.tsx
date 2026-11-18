@@ -3,6 +3,7 @@ import { Download } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useEcu, storage } from "@/lib/ecu/store";
 import { Btn, Card, Mono, PageHeader, ResultBadge, fmtDate, inputCls } from "@/components/ecu/ui";
+import { ChecksList } from "@/components/ecu/ChecksList";
 import { downloadBytes, formatSize } from "@/services/ecuProcessingEngine";
 import type { LogResult } from "@/services/ecuTypes";
 
@@ -52,7 +53,9 @@ function LogsPage() {
                       <div>حجم الناتج: <Mono>{l.audit.outputSizeBytes ?? "—"}</Mono></div>
                       <div>البايتات المتغيرة: <Mono>{l.audit.bytesChanged ?? "—"}</Mono></div>
                       <div>الإزاحات: <Mono>{l.audit.regionOffsets?.map((o) => "0x" + o.toString(16).toUpperCase()).join(", ") || "—"}</Mono></div>
-                      <div>Checksum: {l.audit.checksumStatus === "verified" ? "متحقق" : "غير متحقق"}</div>
+                      <div>Checksum: {l.audit.checksumStatus === "verified" ? "متحقق بقواعد ملف المعالجة" : "غير متحقق"}</div>
+                      {l.audit.mode && <div>النوع: {l.audit.mode === "copy" ? "ملف مطابق للأصلي" : "نقل إلى ملف مشابه"}</div>}
+                      {l.audit.checks && <ChecksList checks={l.audit.checks} />}
                     </div></details>}
                   </td>
                   <td className="px-4 py-3"><Mono>{formatSize(l.sizeBytes)}</Mono></td>

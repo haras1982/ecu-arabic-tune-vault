@@ -31,5 +31,5 @@ use the editor.
 
 - ECU data access goes only through src/services/ecuStorageService.ts and binary logic through src/services/ecuProcessingEngine.ts — so a SQLite/native engine can replace them without UI changes.
 - Persist byte comparisons as versioned metadata on software records, preserving existing storage keys and historical records; this supports audit without a database replacement.
-- Production processing requires an audited code-installed semantic/checksum adapter and exact reference hashes; low-level diff helpers are not a vehicle-readiness approval.
+- Processing requires exactly one UI-defined processing profile per ECU + software (calibration regions, identity regions, checksum rules from a documented source). Checksum rules must reproduce the values stored in the real reference files; the output is always built from the new file (src/services/ecuTransferEngine.ts). Synthetic test results are not evidence for real vehicle files.
 - Keep sample timestamps and displayed dates UTC-stable to prevent server/browser hydration differences.

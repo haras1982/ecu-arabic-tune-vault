@@ -2,7 +2,11 @@
  * Binary inspection, multi-factor matching and output generation.
  * Pure functions over Uint8Array — swap for a native engine later.
  */
-import type { BinAnalysis, EcuType, MatchOutcome, SoftwareRecord, BinaryComparison, ReferenceDiff } from "./ecuTypes";
+import type { BinAnalysis, EcuType, MatchOutcome, ProcessingProfile, SoftwareRecord, BinaryComparison, ReferenceDiff } from "./ecuTypes";
+import { evaluateTransfer as evaluateTransferCore, profilesFor, testProfileOnReference, validateProfileShape, type TransferDecision } from "./ecuTransferEngine";
+
+export { profilesFor, testProfileOnReference, validateProfileShape, type TransferDecision };
+export { CHECKSUM_ALGORITHMS, computeChecksum, readStoredChecksum, verifyRule } from "./ecuChecksum";
 
 export async function sha256Hex(data: Uint8Array): Promise<string> {
   const buf = await crypto.subtle.digest("SHA-256", data as BufferSource);
@@ -72,8 +76,10 @@ export async function analyzeBinary(fileName: string, data: Uint8Array, known: E
 }
 
 /**
- * Strict rule: Software Number + ECU Type + exact byte size must all agree,
- * and a real modified binary must exist. No fabricated results.
+ * Strict rule: Software Number (from content) + ECU signature + MCU + exact byte size must agree,
+ * a reference original and a real modified binary must exist.
+ * A = byte-identical to the reference original. S = everything agrees except content: only a CANDIDATE
+ * for rule-based transfer (evaluateTransfer decides). The software number alone never makes a file compatible.
  */
 export function matchAnalysis(a: BinAnalysis, software: SoftwareRecord[], ecus: EcuType[], hasModifiedData: (r: SoftwareRecord) => boolean): MatchOutcome {
   if (!a.readable) return { kind: "C", analysis: a, reasons: [a.error ?? "تعذر قراءة الملف"] };
@@ -93,7 +99,7 @@ export function matchAnalysis(a: BinAnalysis, software: SoftwareRecord[], ecus: 
   if (exact.length > 1 || (!exact.length && records.length > 1)) reasons.push("أكثر من مرجع محتمل؛ لا يمكن اختيار أول سجل تلقائياً.");
   if (!a.detectedSoftwareNumbers.length) reasons.push("رقم Software موجود في الاسم فقط؛ لا توجد أدلة من المحتوى.");
   if (!rec.original) reasons.push("لا يوجد ملف أصلي مرجعي.");
-  else if (rec.original.sha256 !== a.sha256) reasons.push("بصمة الملف المرفوع لا تطابق المرجع الأصلي بالكامل؛ اختلافات الهوية أو البنية غير الموثقة مرفوضة.");
+
   if (!ecu) reasons.push("نوع ECU المرتبط بالسجل غير موجود.");
   else {
     if (a.detectedMcus.length && !a.detectedMcus.every((m) => up(ecu.mcu).includes(m))) reasons.push("توقيع المعالج في المحتوى لا يطابق المرجع.");
@@ -106,7 +112,7 @@ export function matchAnalysis(a: BinAnalysis, software: SoftwareRecord[], ecus: 
   else if (!hasModifiedData(rec)) reasons.push("بيانات الملف المعدّل غير متوفرة في هذه الجلسة — أعد رفع الملف المعدّل في المكتبة.");
 
   if (reasons.length || !ecu) return ecu ? { kind: "C", analysis: a, reasons, record: rec, ecu } : { kind: "C", analysis: a, reasons, record: rec };
-  return { kind: "A", analysis: a, record: rec, ecu };
+  return rec.original?.sha256 === a.sha256 ? { kind: "A", analysis: a, record: rec, ecu } : { kind: "S", analysis: a, record: rec, ecu };
 }
 
 export interface DiffRegion { offset: number; original: Uint8Array; modified: Uint8Array }
@@ -224,37 +230,21 @@ export function modificationPolicy(tag: string, notes = ""): { allowed: false; r
   return { allowed: true };
 }
 
-/** Only code-installed, audited adapters may classify maps and validate native ECU checksums. Not UI approvals. */
-export interface VerifiedEcuAdapter {
-  verify(original: Uint8Array, modified: Uint8Array, ecu: EcuType, regions: DiffRegion[]): Promise<{ allowed: boolean; checksumValid: boolean; reason: string }>;
-}
-const verifiedAdapters: Readonly<Record<string, VerifiedEcuAdapter>> = {};
-
-export async function processVerifiedModification(input: Uint8Array, original: Uint8Array, modified: Uint8Array, record: SoftwareRecord, ecu: EcuType): Promise<PatchResult> {
-  const policy = modificationPolicy(record.modified?.tag ?? "", record.notes);
-  if (!policy.allowed) throw new Error(policy.reason);
-  if (!record.original || !record.modified) throw new Error("المرجع الأصلي والمعدّل مطلوبان");
-  if (input.length !== original.length || original.length !== modified.length || original.length !== record.original.sizeBytes || modified.length !== record.modified.sizeBytes) throw new Error("حجم الملفات أو البيانات الوصفية غير متطابق");
-  const [inputSha, originalSha, modifiedSha] = await Promise.all([sha256Hex(input), sha256Hex(original), sha256Hex(modified)]);
-  if (originalSha !== record.original.sha256 || modifiedSha !== record.modified.sha256) throw new Error("بصمة بيانات المرجع لا تطابق السجل؛ المعالجة محظورة");
-  if (inputSha !== originalSha) throw new Error("الملف المرفوع يختلف عن المرجع؛ نقل تعديل إلى إصدار آخر محظور");
-  const regions = computeDiff(original, modified, 0);
-  if (!regions.length) throw new Error("لا يوجد تعديل فعلي بين الأصلي والمعدّل");
-  const adapter = verifiedAdapters[ecu.code.toUpperCase()];
-  if (!adapter) throw new Error("لا يوجد محلّل خرائط ومدقق Checksum موثّق لهذا الإصدار؛ الفروقات مجهولة الأثر ولن تُنقل، حتى مع تطابق Software.");
-  const validation = await adapter.verify(new Uint8Array(original), new Uint8Array(modified), ecu, regions);
-  if (!validation.allowed || !validation.checksumValid) throw new Error(validation.reason || "فشل التحقق الدلالي أو Checksum");
-  const result = await applyDiff(input, regions);
-  if (result.data.length !== input.length || result.sha256 === inputSha || result.sha256 !== modifiedSha) throw new Error("فشل التحقق من الملف الناتج");
-  const outputCheck = await adapter.verify(new Uint8Array(original), new Uint8Array(result.data), ecu, computeDiff(original, result.data, 0));
-  if (!outputCheck.allowed || !outputCheck.checksumValid) throw new Error("فشل التحقق النهائي من الملف الناتج");
-  // Input == reference original, so the output is necessarily the library modified file. Report it honestly as a copy.
-  return { ...result, identicalToLibraryModified: true };
+/**
+ * Decides whether the reference pair's modification can be moved onto `input`, using the UI-defined processing
+ * profile for this ECU + software. Fail-closed; every check carries a reason. The output is always built from
+ * `input`, never by returning the old modified file.
+ */
+export function evaluateTransfer(input: Uint8Array, original: Uint8Array, modified: Uint8Array, record: SoftwareRecord, ecu: EcuType, profiles: ProcessingProfile[]): Promise<TransferDecision> {
+  return evaluateTransferCore({ input, original, modified, record, ecu, profiles, sha256: sha256Hex, policy: modificationPolicy });
 }
 
-export function processingReadiness(record: SoftwareRecord, ecu: EcuType): string | null {
+/** Quick pre-check for the UI (no file bytes needed). Returns a blocking reason or null. */
+export function processingReadiness(record: SoftwareRecord, ecu: EcuType, profiles: ProcessingProfile[] = []): string | null {
   const policy = modificationPolicy(record.modified?.tag ?? "", record.notes);
   if (!policy.allowed) return policy.reason;
-  if (!verifiedAdapters[ecu.code.toUpperCase()]) return "المعالجة محظورة: لا يتوفر محلّل خرائط ومدقق Checksum موثّق لهذا الإصدار؛ لا يمكن إثبات سلامة الفروقات.";
+  const n = profilesFor(profiles, record, ecu).length;
+  if (n === 0) return `المعالجة محظورة: لا يوجد ملف قواعد معالجة (مناطق خرائط + Checksum موثّق) لـ ${ecu.code} / ${record.softwareNumber}.`;
+  if (n > 1) return "المعالجة محظورة: أكثر من ملف قواعد لنفس ECU/Software.";
   return null;
 }

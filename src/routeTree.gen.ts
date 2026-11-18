@@ -14,6 +14,7 @@ import { Route as EcuTypesRouteImport } from './routes/ecu-types'
 import { Route as LibraryRouteImport } from './routes/library'
 import { Route as LogsRouteImport } from './routes/logs'
 import { Route as ProcessorRouteImport } from './routes/processor'
+import { Route as ProfilesRouteImport } from './routes/profiles'
 import { Route as SettingsRouteImport } from './routes/settings'
 
 const IndexRoute = IndexRouteImport.update({
@@ -41,6 +42,11 @@ const ProcessorRoute = ProcessorRouteImport.update({
   path: '/processor',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ProfilesRoute = ProfilesRouteImport.update({
+  id: '/profiles',
+  path: '/profiles',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SettingsRoute = SettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
@@ -53,6 +59,7 @@ export interface FileRoutesByFullPath {
   '/library': typeof LibraryRoute
   '/logs': typeof LogsRoute
   '/processor': typeof ProcessorRoute
+  '/profiles': typeof ProfilesRoute
   '/settings': typeof SettingsRoute
 }
 export interface FileRoutesByTo {
@@ -61,6 +68,7 @@ export interface FileRoutesByTo {
   '/library': typeof LibraryRoute
   '/logs': typeof LogsRoute
   '/processor': typeof ProcessorRoute
+  '/profiles': typeof ProfilesRoute
   '/settings': typeof SettingsRoute
 }
 export interface FileRoutesById {
@@ -70,14 +78,28 @@ export interface FileRoutesById {
   '/library': typeof LibraryRoute
   '/logs': typeof LogsRoute
   '/processor': typeof ProcessorRoute
+  '/profiles': typeof ProfilesRoute
   '/settings': typeof SettingsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/ecu-types' | '/library' | '/logs' | '/processor' | '/settings'
+    | '/'
+    | '/ecu-types'
+    | '/library'
+    | '/logs'
+    | '/processor'
+    | '/profiles'
+    | '/settings'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/ecu-types' | '/library' | '/logs' | '/processor' | '/settings'
+  to:
+    | '/'
+    | '/ecu-types'
+    | '/library'
+    | '/logs'
+    | '/processor'
+    | '/profiles'
+    | '/settings'
   id:
     | '__root__'
     | '/'
@@ -85,6 +107,7 @@ export interface FileRouteTypes {
     | '/library'
     | '/logs'
     | '/processor'
+    | '/profiles'
     | '/settings'
   fileRoutesById: FileRoutesById
 }
@@ -94,6 +117,7 @@ export interface RootRouteChildren {
   LibraryRoute: typeof LibraryRoute
   LogsRoute: typeof LogsRoute
   ProcessorRoute: typeof ProcessorRoute
+  ProfilesRoute: typeof ProfilesRoute
   SettingsRoute: typeof SettingsRoute
 }
 
@@ -134,6 +158,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProcessorRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/profiles': {
+      id: '/profiles'
+      path: '/profiles'
+      fullPath: '/profiles'
+      preLoaderRoute: typeof ProfilesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/settings': {
       id: '/settings'
       path: '/settings'
@@ -150,6 +181,7 @@ const rootRouteChildren: RootRouteChildren = {
   LibraryRoute: LibraryRoute,
   LogsRoute: LogsRoute,
   ProcessorRoute: ProcessorRoute,
+  ProfilesRoute: ProfilesRoute,
   SettingsRoute: SettingsRoute,
 }
 export const routeTree = rootRouteImport

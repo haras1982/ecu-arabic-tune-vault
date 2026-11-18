@@ -22,7 +22,7 @@ export const Route = createFileRoute("/ecu-types")({
 });
 
 function EcuTypesPage() {
-  const { ecuTypes, software, deleteEcu } = useEcu();
+  const { ecuTypes, software, profiles, deleteEcu } = useEcu();
   const { open } = Route.useSearch();
   const navigate = Route.useNavigate();
   const [form, setForm] = useState<{ ecu?: EcuType } | null>(null);
@@ -52,7 +52,7 @@ function EcuTypesPage() {
               </div>
               <div className="mt-4 flex gap-2 border-t border-border pt-3">
                 <Btn variant="ghost" className="px-2 py-1 text-xs" onClick={() => setForm({ ecu: e })}><Pencil className="h-3.5 w-3.5" />تعديل</Btn>
-                <Btn variant="ghost" className="px-2 py-1 text-xs text-destructive" onClick={() => n ? toast.error("لا يمكن حذف نوع مرتبط بسجلات Software") : setDel(e)}><Trash2 className="h-3.5 w-3.5" />حذف</Btn>
+                <Btn variant="ghost" className="px-2 py-1 text-xs text-destructive" onClick={() => n ? toast.error("لا يمكن حذف نوع مرتبط بسجلات Software") : profiles.some((p) => p.ecuTypeId === e.id) ? toast.error("لا يمكن حذف نوع مرتبط بقواعد معالجة") : setDel(e)}><Trash2 className="h-3.5 w-3.5" />حذف</Btn>
               </div>
             </Card>
           );

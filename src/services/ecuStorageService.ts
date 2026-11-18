@@ -3,12 +3,14 @@
  * and written through to IndexedDB so uploaded originals/modified files survive reloads.
  * Replace this module (same interface) with a SQLite/Electron backend later without touching UI code.
  */
-import type { EcuType, ProcessingLog, SoftwareRecord } from "./ecuTypes";
+import type { EcuType, ProcessingLog, ProcessingProfile, SoftwareRecord } from "./ecuTypes";
 
 export interface EcuDatabase {
   ecuTypes: EcuType[];
   software: SoftwareRecord[];
   logs: ProcessingLog[];
+  /** Added in a later version; older saved databases get an empty list (nothing else changes). */
+  profiles: ProcessingProfile[];
 }
 
 export interface EcuStorageService {
@@ -100,7 +102,7 @@ export function seedDatabase(): EcuDatabase {
   // No invented software records or operation logs: every record must come from a real uploaded file.
   const software: SoftwareRecord[] = [];
   const logs: ProcessingLog[] = [];
-  return ensureSupportedTypes({ ecuTypes, software, logs });
+  return ensureSupportedTypes({ ecuTypes, software, logs, profiles: [] });
 }
 
 export const ecuStorageService: EcuStorageService = {
@@ -109,7 +111,8 @@ export const ecuStorageService: EcuStorageService = {
     try {
       const raw = localStorage.getItem(KEY);
       if (raw) {
-        const db = JSON.parse(raw) as EcuDatabase;
+        const parsed = JSON.parse(raw) as Omit<EcuDatabase, "profiles"> & { profiles?: ProcessingProfile[] };
+        const db: EcuDatabase = { ...parsed, profiles: parsed.profiles ?? [] };
         // Keep output keys and all historical records, even when bytes are unavailable.
         return ensureSupportedTypes(flagLegacySamples(ecuStorageService.withBlobAvailability(db)));
       }

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { ecuStorageService as svc, seedDatabase, type EcuDatabase } from "@/services/ecuStorageService";
-import type { EcuType, ProcessingLog, SoftwareRecord } from "@/services/ecuTypes";
+import type { EcuType, ProcessingLog, ProcessingProfile, SoftwareRecord } from "@/services/ecuTypes";
 import { toast } from "sonner";
 
 const uid = (p: string) => `${p}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
@@ -14,6 +14,8 @@ interface Ctx extends EcuDatabase {
   saveSoftware(r: Omit<SoftwareRecord, "id" | "createdAt"> & { id?: string | undefined }, blobs?: { original?: Uint8Array | undefined; modified?: Uint8Array | undefined }): string;
   deleteSoftware(id: string): void;
   addLog(l: Omit<ProcessingLog, "id" | "createdAt">): void;
+  saveProfile(p: Omit<ProcessingProfile, "id" | "createdAt" | "updatedAt"> & { id?: string | undefined }): string;
+  deleteProfile(id: string): void;
   resetAll(): void;
 }
 
@@ -46,6 +48,17 @@ export function EcuProvider({ children }: { children: ReactNode }) {
       ? { ...d, ecuTypes: d.ecuTypes.map((x) => (x.id === e.id ? { ...(e as EcuType) } : x)) }
       : { ...d, ecuTypes: [...d.ecuTypes, { ...e, id: uid("ecu") }] }),
     deleteEcu: (id) => update((d) => ({ ...d, ecuTypes: d.ecuTypes.filter((x) => x.id !== id) })),
+    saveProfile: (p) => {
+      const now = new Date().toISOString();
+      const id = p.id ?? uid("prof");
+      update((d) => {
+        const existing = d.profiles.find((x) => x.id === id);
+        const rec: ProcessingProfile = { ...p, id, createdAt: existing?.createdAt ?? now, updatedAt: now };
+        return { ...d, profiles: existing ? d.profiles.map((x) => (x.id === id ? rec : x)) : [rec, ...d.profiles] };
+      });
+      return id;
+    },
+    deleteProfile: (id) => update((d) => ({ ...d, profiles: d.profiles.filter((x) => x.id !== id) })),
     saveSoftware: (r, blobs) => {
       if (!ready) throw new Error("البيانات لم تُحمّل بعد");
       const id = r.id ?? uid("sw");

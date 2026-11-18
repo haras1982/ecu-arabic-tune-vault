@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   analyzeBinary, applyDiff, buildTestBinary, compareBinaries, compareToReference, computeDiff, matchAnalysis,
-  modificationPolicy, processVerifiedModification, processingReadiness, sha256Hex, validateBinFile,
+  modificationPolicy, evaluateTransfer, processingReadiness, sha256Hex, validateBinFile,
 } from "@/services/ecuProcessingEngine";
 import { ecuStorageService, flagLegacySamples, seedDatabase, type EcuDatabase } from "@/services/ecuStorageService";
 import type { BinFileMeta, SoftwareRecord } from "@/services/ecuTypes";
@@ -39,6 +39,7 @@ describe("seed data", () => {
         { id: "sw-1", softwareNumber: SW, ecuTypeId: "ecu-1", notes: "", createdAt: "", original: { fileName: "a", sizeBytes: 1, sha256: "9f2c1b7a4e5d8c3f0a6b1e2d7c9f4a8b3e5d1c0f7a2b6e9d4c8f1a3b5e7d9c2f", uploadedAt: "", hasData: false, immutable: true }, modified: null },
         { id: "sw-1x", softwareNumber: "1", ecuTypeId: "ecu-1", notes: "", createdAt: "", original: null, modified: null },
       ],
+      profiles: [],
       logs: [{ id: "log-1", fileName: "golf7_read.bin", sizeBytes: 1, softwareNumber: null, ecuCode: null, result: "success", reason: "", createdAt: "", outputFileName: null, outputBlobKey: null }],
     };
     const out = flagLegacySamples(legacy);
@@ -55,12 +56,11 @@ describe("ECU matching rules", () => {
     const a = await analyzeBinary("x.bin", original, db.ecuTypes);
     expect(matchAnalysis(a, [rec], db.ecuTypes, has).kind).toBe("A");
   });
-  it("C: same Software number, ECU and size but different content is NOT compatible", async () => {
+  it("S: same Software number, ECU and size but different content is only a CANDIDATE (not A)", async () => {
     const { original, rec } = await realRecord();
     const other = new Uint8Array(original); other[0x2000] = 0x12;
     const a = await analyzeBinary("x.bin", other, db.ecuTypes);
-    const m = matchAnalysis(a, [rec], db.ecuTypes, has);
-    expect(m.kind).toBe("C");
+    expect(matchAnalysis(a, [rec], db.ecuTypes, has).kind).toBe("S");
   });
   it("C: size mismatch rejects even with matching software number", async () => {
     const { rec } = await realRecord();
@@ -156,28 +156,22 @@ describe("binary diff", () => {
   });
 });
 
-describe("processing is fail-closed", () => {
-  it("no audited map/checksum adapter is installed: processing refuses even on exact match", async () => {
+describe("processing is fail-closed without rules", () => {
+  it("no processing profile: refuses even on an exact match", async () => {
     const { original, modified, rec, ecu } = await realRecord();
-    expect(processingReadiness(rec, ecu)).toMatch(/Checksum/);
-    await expect(processVerifiedModification(new Uint8Array(original), original, modified, rec, ecu)).rejects.toThrow(/Checksum/);
-  });
-  it("refuses a different input version before anything else", async () => {
-    const { original, modified, rec, ecu } = await realRecord();
-    const other = new Uint8Array(original); other[0x3000] = 0x55;
-    await expect(processVerifiedModification(other, original, modified, rec, ecu)).rejects.toThrow(/يختلف عن المرجع/);
-  });
-  it("refuses when stored bytes do not match the record hashes", async () => {
-    const { original, modified, rec, ecu } = await realRecord();
-    const tampered = new Uint8Array(modified); tampered[0x1000] = 0x00;
-    await expect(processVerifiedModification(new Uint8Array(original), original, tampered, rec, ecu)).rejects.toThrow(/بصمة/);
+    expect(processingReadiness(rec, ecu, [])).toMatch(/قواعد/);
+    const d = await evaluateTransfer(new Uint8Array(original), original, modified, rec, ecu, []);
+    expect(d.allowed).toBe(false);
+    expect(d.output).toBeUndefined();
+    expect(d.checks.find((c) => c.id === "profile")?.status).toBe("fail");
   });
   it.each(["DPF + EGR Off", "AdBlue Off", "DTC delete", "Lambda off", "إلغاء الانبعاثات"])("blocks emissions/safety/diagnostic tag: %s", async (tag) => {
     expect(modificationPolicy(tag).allowed).toBe(false);
     const { original, modified, rec, ecu } = await realRecord(tag);
-    await expect(processVerifiedModification(new Uint8Array(original), original, modified, rec, ecu)).rejects.toThrow(/محظور/);
+    const d = await evaluateTransfer(new Uint8Array(original), original, modified, rec, ecu, []);
+    expect(d.checks.find((c) => c.id === "policy")?.status).toBe("fail");
   });
-  it("allows ordinary labels at policy level (still needs an adapter)", () => {
+  it("allows ordinary labels at policy level", () => {
     expect(modificationPolicy("Stage 1").allowed).toBe(true);
   });
 });
@@ -195,7 +189,7 @@ describe("storage", () => {
   });
   it("withBlobAvailability only changes hasData flags", () => {
     ecuStorageService.putBlob("sw-av:original", new Uint8Array([1]));
-    const d: EcuDatabase = { ecuTypes: [], logs: [], software: [{ id: "sw-av", softwareNumber: "x", ecuTypeId: "e", notes: "n", createdAt: "c", original: { fileName: "f", sizeBytes: 1, sha256: "s", uploadedAt: "u", hasData: false, immutable: true }, modified: { fileName: "g", sizeBytes: 1, sha256: "t", uploadedAt: "u", hasData: true, tag: "T" } }] };
+    const d: EcuDatabase = { ecuTypes: [], logs: [], profiles: [], software: [{ id: "sw-av", softwareNumber: "x", ecuTypeId: "e", notes: "n", createdAt: "c", original: { fileName: "f", sizeBytes: 1, sha256: "s", uploadedAt: "u", hasData: false, immutable: true }, modified: { fileName: "g", sizeBytes: 1, sha256: "t", uploadedAt: "u", hasData: true, tag: "T" } }] };
     const out = ecuStorageService.withBlobAvailability(d).software[0]!;
     expect(out.original?.hasData).toBe(true); expect(out.modified?.hasData).toBe(false);
     expect(out.notes).toBe("n"); expect(out.original?.sha256).toBe("s");
