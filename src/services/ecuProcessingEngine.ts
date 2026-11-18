@@ -2,7 +2,7 @@
  * Binary inspection, multi-factor matching and output generation.
  * Pure functions over Uint8Array — swap for a native engine later.
  */
-import type { BinAnalysis, EcuType, MatchOutcome, SoftwareRecord } from "./ecuTypes";
+import type { BinAnalysis, EcuType, MatchOutcome, SoftwareRecord, BinaryComparison } from "./ecuTypes";
 
 export async function sha256Hex(data: Uint8Array): Promise<string> {
   const buf = await crypto.subtle.digest("SHA-256", data as BufferSource);
@@ -14,7 +14,8 @@ export function extractAsciiStrings(data: Uint8Array, minLen = 4, limit = 20000)
   const out: string[] = [];
   let cur = "";
   for (let i = 0; i < data.length && out.length < limit; i++) {
-    const c = data[i]!;
+    const c = data[i];
+    if (c === undefined) continue;
     if (c >= 0x20 && c < 0x7f) cur += String.fromCharCode(c);
     else { if (cur.length >= minLen) out.push(cur); cur = ""; }
   }
@@ -25,19 +26,21 @@ export function extractAsciiStrings(data: Uint8Array, minLen = 4, limit = 20000)
 // Bosch: 103xxxxxxx and 1037xxxxxx; Bosch/Delphi "10SW" + 6 digits (often followed by a version suffix, e.g. 10SW0196141200G00I);
 // Delphi 28xxxxxx. Lookarounds instead of \b so adjacent digits/letters (common in real dumps & filenames) don't break matching.
 const SW_PATTERNS = [/(?<![0-9])(10[0-9]{8})(?![0-9])/g, /(?<![0-9])([0-9]{2}SW[0-9]{6})/gi, /(?<![0-9])(28[0-9]{6})(?![0-9])/g];
-export const KNOWN_MCUS = ["TC1793", "TC1797", "TC1796", "TC1767", "TC1766", "TC1782", "TC277", "TC298", "TC275", "SPC56", "MPC5674"];
+export const KNOWN_MCUS = ["TC1793", "TC1797", "TC1796", "TC1767", "TC1766", "TC1782", "TC277", "TC298", "TC275", "SPC56", "MPC5674", "MPC563", "MPC564"];
 
 export function detectSoftwareNumbers(strings: string[]): string[] {
   const found = new Set<string>();
-  for (const s of strings) for (const re of SW_PATTERNS) for (const m of s.matchAll(re)) found.add(m[1]!.toUpperCase());
+  for (const s of strings) for (const re of SW_PATTERNS) for (const m of s.matchAll(re)) { const value = m[1]; if (value) found.add(value.toUpperCase()); }
   return [...found];
 }
 
 export function detectEcuCodes(strings: string[], known: EcuType[]): string[] {
   const found = new Set<string>();
   const norm = (x: string) => x.toUpperCase().replace(/[^A-Z0-9]/g, "");
-  const joined = norm(strings.join(" "));
-  for (const e of known) if (joined.includes(norm(e.code))) found.add(e.code);
+  for (const e of known) {
+    const code = norm(e.code);
+    if (code && strings.some((s) => norm(s).includes(code))) found.add(e.code);
+  }
   return [...found];
 }
 
@@ -61,11 +64,11 @@ export function validateBinFile(name: string, sizeBytes: number): { ok: true } |
 }
 
 export async function analyzeBinary(fileName: string, data: Uint8Array, known: EcuType[]): Promise<BinAnalysis> {
-  const base = { fileName, sizeBytes: data.length, detectedSoftwareNumbers: [], detectedEcuCodes: [], fileNameSoftwareNumbers: detectSoftwareNumbers([fileName]), detectedMcus: [] as string[] };
+  const base = { fileName, sizeBytes: data.length, detectedSoftwareNumbers: [], detectedEcuCodes: [], fileNameSoftwareNumbers: detectSoftwareNumbers([fileName]), detectedMcus: [] as string[], fileNameMcus: detectMcus(fileName) };
   if (data.length === 0) return { ...base, sha256: "", readable: false, error: "الملف فارغ (0 بايت)" };
   const sha256 = await sha256Hex(data);
   const strings = extractAsciiStrings(data);
-  return { ...base, sha256, detectedSoftwareNumbers: detectSoftwareNumbers(strings), detectedEcuCodes: detectEcuCodes(strings, known), detectedMcus: detectMcus(strings.join(" ") + " " + fileName), readable: true };
+  return { ...base, sha256, detectedSoftwareNumbers: detectSoftwareNumbers(strings), detectedEcuCodes: detectEcuCodes(strings, known), detectedMcus: detectMcus(strings.join(" ")), readable: true };
 }
 
 /**
@@ -79,15 +82,22 @@ export function matchAnalysis(a: BinAnalysis, software: SoftwareRecord[], ecus: 
     return { kind: "C", analysis: a, reasons: ["لم يتم العثور على رقم Software داخل محتوى الملف ولا في اسمه — قد يكون الملف تالفاً أو قراءة جزئية."] };
 
   const up = (x: string) => x.toUpperCase();
-  const rec = software.find((s) => candidates.some((c) => up(c) === up(s.softwareNumber) || up(s.softwareNumber).startsWith(up(c))));
-  if (!rec) return { kind: "B", analysis: a, softwareNumber: candidates[0] ?? null, ecuCode: a.detectedEcuCodes[0] ?? null };
+  const records = software.filter((s) => candidates.some((c) => up(c) === up(s.softwareNumber) || up(s.softwareNumber).startsWith(up(c))));
+  if (!records.length) return { kind: "B", analysis: a, softwareNumber: candidates[0] ?? null, ecuCode: a.detectedEcuCodes[0] ?? null };
+  const exact = records.filter((s) => s.original?.sha256 === a.sha256);
+  const rec = exact.length === 1 ? exact[0] : records[0];
+  if (!rec) return { kind: "C", analysis: a, reasons: ["تعذر اختيار مرجع فريد."] };
 
   const ecu = ecus.find((e) => e.id === rec.ecuTypeId);
   const reasons: string[] = [];
+  if (exact.length > 1 || (!exact.length && records.length > 1)) reasons.push("أكثر من مرجع محتمل؛ لا يمكن اختيار أول سجل تلقائياً.");
+  if (!a.detectedSoftwareNumbers.length) reasons.push("رقم Software موجود في الاسم فقط؛ لا توجد أدلة من المحتوى.");
+  if (!rec.original) reasons.push("لا يوجد ملف أصلي مرجعي.");
+  else if (rec.original.sha256 !== a.sha256) reasons.push("بصمة الملف المرفوع لا تطابق المرجع الأصلي بالكامل؛ اختلافات الهوية أو البنية غير الموثقة مرفوضة.");
   if (!ecu) reasons.push("نوع ECU المرتبط بالسجل غير موجود.");
   else {
-    const mcuOk = !!ecu.mcu && a.detectedMcus.some((m) => up(ecu.mcu).replace(/[^A-Z0-9]/g, "").includes(m));
-    if (a.detectedEcuCodes.length === 0 && !mcuOk) reasons.push(`لم يتم العثور على توقيع ECU (${ecu.code}) داخل الملف.`);
+    if (a.detectedMcus.length && !a.detectedMcus.every((m) => up(ecu.mcu).includes(m))) reasons.push("توقيع المعالج في المحتوى لا يطابق المرجع.");
+    if (a.detectedEcuCodes.length === 0) reasons.push(`لم يتم العثور على توقيع ECU (${ecu.code}) داخل الملف.`);
     else if (a.detectedEcuCodes.length > 0 && !a.detectedEcuCodes.includes(ecu.code)) reasons.push(`نوع ECU في الملف (${a.detectedEcuCodes.join(", ")}) لا يطابق السجل (${ecu.code}).`);
   }
   const expected = rec.original?.sizeBytes ?? ecu?.expectedSizeBytes;
@@ -127,13 +137,17 @@ export async function applyDiff(input: Uint8Array, regions: DiffRegion[]): Promi
   const out = new Uint8Array(input);
   const conflicts: number[] = [];
   for (const r of regions) {
+    if (!Number.isSafeInteger(r.offset) || r.offset < 0 || r.original.length === 0 || r.original.length !== r.modified.length) throw new Error("منطقة تعديل غير صالحة");
     if (r.offset + r.original.length > input.length) { conflicts.push(r.offset); continue; }
     for (let k = 0; k < r.original.length; k++) if (input[r.offset + k] !== r.original[k]) { conflicts.push(r.offset); break; }
   }
   if (regions.length === 0) throw new Error("لا توجد فروقات بين الملف الأصلي والمعدّل في المكتبة");
-  if (conflicts.length) throw new Error(`الملف المرفوع لا يطابق الأصلي في ${conflicts.length} منطقة تعديل (أول إزاحة 0x${conflicts[0]!.toString(16).toUpperCase()}) — لم يتم تطبيق أي تعديل.`);
+  if (conflicts.length) throw new Error(`الملف المرفوع لا يطابق الأصلي في ${conflicts.length} منطقة تعديل (أول إزاحة 0x${conflicts[0]?.toString(16).toUpperCase()}) — لم يتم تطبيق أي تعديل.`);
+  const sorted = [...regions].sort((a, b) => a.offset - b.offset);
+  for (let i = 1; i < sorted.length; i++) { const prev = sorted[i - 1]; const next = sorted[i]; if (prev && next && prev.offset + prev.original.length > next.offset) throw new Error("مناطق تعديل متداخلة"); }
   let bytesChanged = 0;
   for (const r of regions) { out.set(r.modified, r.offset); for (let k = 0; k < r.original.length; k++) if (r.original[k] !== r.modified[k]) bytesChanged++; }
+  if (bytesChanged === 0) throw new Error("لم يتم تغيير أي بايت فعلياً");
   return { data: out, sha256: await sha256Hex(out), regions: regions.length, bytesChanged, conflicts };
 }
 
@@ -154,3 +168,59 @@ export function downloadBytes(data: Uint8Array, name: string) {
 }
 
 export const formatSize = (b: number) => (b >= 1024 * 1024 ? `${(b / 1048576).toFixed(b % 1048576 ? 2 : 0)} MB` : b >= 1024 ? `${(b / 1024).toFixed(b % 1024 ? 1 : 0)} KB` : `${b} B`);
+
+
+/** Exact changed ranges; stored hex allows later review without fabricating bytes. */
+export async function compareBinaries(original: Uint8Array, modified: Uint8Array): Promise<BinaryComparison> {
+  const regions = computeDiff(original, modified, 0);
+  const hex = (data: Uint8Array) => Array.from(data, (b) => b.toString(16).padStart(2, "0")).join("");
+  return {
+    version: 1, originalSha256: await sha256Hex(original), modifiedSha256: await sha256Hex(modified),
+    sizeBytes: original.length, bytesChanged: regions.reduce((n, r) => n + r.original.length, 0),
+    regions: regions.map((r) => ({ offset: r.offset, length: r.original.length, originalHex: hex(r.original), modifiedHex: hex(r.modified) })),
+    comparedAt: new Date().toISOString(),
+  };
+}
+
+/** A label never proves safety. Reject known disabling requests, then require a trusted semantic adapter. */
+export function modificationPolicy(tag: string, notes = ""): { allowed: false; reason: string } | { allowed: true } {
+  const text = tag + " " + notes;
+  if (/\b(dpf|egr|adblue|scr|dtc|abs|esp|airbag|srs|o2|lambda|immo)\b|emission|diagnostic|defeat|delete|\boff\b|تعطيل|إلغاء|الغاء|انبعاث|تشخيص|وسائد|فرامل/i.test(text)) {
+    return { allowed: false, reason: "تعديل مرتبط بالانبعاثات أو السلامة أو التشخيص أو تعطيل الأنظمة؛ نقل التعديل محظور." };
+  }
+  return { allowed: true };
+}
+
+/** Only code-installed, audited adapters may classify maps and validate native ECU checksums. Not UI approvals. */
+export interface VerifiedEcuAdapter {
+  verify(original: Uint8Array, modified: Uint8Array, ecu: EcuType, regions: DiffRegion[]): Promise<{ allowed: boolean; checksumValid: boolean; reason: string }>;
+}
+const verifiedAdapters: Readonly<Record<string, VerifiedEcuAdapter>> = {};
+
+export async function processVerifiedModification(input: Uint8Array, original: Uint8Array, modified: Uint8Array, record: SoftwareRecord, ecu: EcuType): Promise<PatchResult> {
+  const policy = modificationPolicy(record.modified?.tag ?? "", record.notes);
+  if (!policy.allowed) throw new Error(policy.reason);
+  if (!record.original || !record.modified) throw new Error("المرجع الأصلي والمعدّل مطلوبان");
+  if (input.length !== original.length || original.length !== modified.length || original.length !== record.original.sizeBytes || modified.length !== record.modified.sizeBytes) throw new Error("حجم الملفات أو البيانات الوصفية غير متطابق");
+  const [inputSha, originalSha, modifiedSha] = await Promise.all([sha256Hex(input), sha256Hex(original), sha256Hex(modified)]);
+  if (originalSha !== record.original.sha256 || modifiedSha !== record.modified.sha256) throw new Error("بصمة بيانات المرجع لا تطابق السجل؛ المعالجة محظورة");
+  if (inputSha !== originalSha) throw new Error("الملف المرفوع يختلف عن المرجع؛ نقل تعديل إلى إصدار آخر محظور");
+  const regions = computeDiff(original, modified, 0);
+  if (!regions.length) throw new Error("لا يوجد تعديل فعلي بين الأصلي والمعدّل");
+  const adapter = verifiedAdapters[ecu.code.toUpperCase()];
+  if (!adapter) throw new Error("لا يوجد محلّل خرائط ومدقق Checksum موثّق لهذا الإصدار؛ الفروقات مجهولة الأثر ولن تُنقل، حتى مع تطابق Software.");
+  const validation = await adapter.verify(new Uint8Array(original), new Uint8Array(modified), ecu, regions);
+  if (!validation.allowed || !validation.checksumValid) throw new Error(validation.reason || "فشل التحقق الدلالي أو Checksum");
+  const result = await applyDiff(input, regions);
+  if (result.data.length !== input.length || result.sha256 === inputSha || result.sha256 !== modifiedSha) throw new Error("فشل التحقق من الملف الناتج");
+  const outputCheck = await adapter.verify(new Uint8Array(original), new Uint8Array(result.data), ecu, computeDiff(original, result.data, 0));
+  if (!outputCheck.allowed || !outputCheck.checksumValid) throw new Error("فشل التحقق النهائي من الملف الناتج");
+  return result;
+}
+
+export function processingReadiness(record: SoftwareRecord, ecu: EcuType): string | null {
+  const policy = modificationPolicy(record.modified?.tag ?? "", record.notes);
+  if (!policy.allowed) return policy.reason;
+  if (!verifiedAdapters[ecu.code.toUpperCase()]) return "المعالجة محظورة: لا يتوفر محلّل خرائط ومدقق Checksum موثّق لهذا الإصدار؛ لا يمكن إثبات سلامة الفروقات.";
+  return null;
+}

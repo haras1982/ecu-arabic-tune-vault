@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 import type { LogResult } from "@/services/ecuTypes";
 
 export const Mono = ({ children, className }: { children: ReactNode; className?: string }) => (
-  <span dir="ltr" className={cn("font-mono text-[0.85em] tabular-nums", className)}>{children}</span>
+  <span dir="ltr" className={cn("font-mono text-[0.85em] tabular-nums break-all", className)}>{children}</span>
 );
 
 export function Card({ children, className }: { children: ReactNode; className?: string }) {
@@ -50,6 +50,7 @@ export function Modal({ open, onClose, title, children, wide, side }: { open: bo
 }
 
 const RES: Record<LogResult, [string, string]> = {
+  inspected: ["فحص المرجع فقط", "bg-muted text-muted-foreground border-border"],
   success: ["تم التعديل بنجاح", "bg-success/12 text-success border-success/30"],
   not_found: ["غير موجود بالمكتبة", "bg-warning/15 text-warning-foreground border-warning/40"],
   incompatible: ["غير متوافق - مرفوض", "bg-destructive/10 text-destructive border-destructive/30"],
@@ -71,4 +72,4 @@ export function PageHeader({ title, sub, actions }: { title: string; sub?: strin
   );
 }
 
-export const fmtDate = (iso: string) => new Date(iso).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" });
+export const fmtDate = (iso: string) => new Date(iso).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short", timeZone: "UTC" });

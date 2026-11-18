@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { Lock, Upload } from "lucide-react";
 import { toast } from "sonner";
-import { useEcu } from "@/lib/ecu/store";
-import { formatSize, sha256Hex, validateBinFile } from "@/services/ecuProcessingEngine";
+import { useEcu, storage } from "@/lib/ecu/store";
+import { compareBinaries, formatSize, sha256Hex, validateBinFile } from "@/services/ecuProcessingEngine";
 import type { BinFileMeta, EcuType, Manufacturer, SoftwareRecord } from "@/services/ecuTypes";
 import { Btn, Field, Modal, Mono, inputCls } from "./ui";
 
@@ -12,6 +12,7 @@ export async function readBinFile(f: File): Promise<PickedFile> {
   const v = validateBinFile(f.name, f.size);
   if (!v.ok) throw new Error(v.error);
   const data = new Uint8Array(await f.arrayBuffer());
+  if (data.length !== f.size) throw new Error(`قراءة ناقصة: ${data.length} من ${f.size} بايت`);
   return { data, meta: { fileName: f.name, sizeBytes: data.length, sha256: await sha256Hex(data), uploadedAt: new Date().toISOString(), hasData: true } };
 }
 
@@ -47,24 +48,35 @@ export function SoftwareForm({ open, onClose, record, defaults }: { open: boolea
   const [mod, setMod] = useState<PickedFile | null>(null);
   const [tag, setTag] = useState(record?.modified?.tag ?? "Stage 1");
   const [notes, setNotes] = useState(record?.notes ?? "");
+  const [saving, setSaving] = useState(false);
   const lockedOrig = !!record?.original;
   const origMeta = record?.original ?? orig?.meta ?? null;
   const modMeta = mod?.meta ?? record?.modified ?? null;
 
-  const submit = (): void => {
+  const submit = async (): Promise<void> => {
+    if (saving) return;
     const n = num.trim();
     if (!n) { toast.error("أدخل رقم Software"); return; }
     if (!ecuId) { toast.error("اختر نوع ECU"); return; }
     if (software.some((s) => s.softwareNumber === n && s.id !== record?.id)) { toast.error("رقم Software مسجل مسبقاً"); return; }
     if (mod && origMeta && mod.meta.sizeBytes !== origMeta.sizeBytes) { toast.error("حجم الملف المعدّل يجب أن يطابق حجم الملف الأصلي بالضبط"); return; }
     if (mod && origMeta && mod.meta.sha256 === origMeta.sha256) { toast.error("الملف المعدّل مطابق للأصلي — لا يوجد تعديل فعلي"); return; }
+    setSaving(true);
+    try {
+    const originalData = orig?.data ?? (record ? storage.getBlob(`${record.id}:original`) : undefined);
+    const modifiedData = mod?.data ?? (record ? storage.getBlob(`${record.id}:modified`) : undefined);
+    const comparison = originalData && modifiedData ? await compareBinaries(originalData, modifiedData) : mod ? undefined : record?.comparison;
+    if (comparison && (!origMeta || !modMeta || comparison.originalSha256 !== origMeta.sha256 || comparison.modifiedSha256 !== modMeta.sha256)) throw new Error("بيانات الملفات لا تطابق بصمات السجل");
     saveSoftware({
       id: record?.id, softwareNumber: n, ecuTypeId: ecuId, notes,
       original: origMeta ? { ...origMeta, immutable: true } : null,
       modified: modMeta ? { ...modMeta, tag } : null,
+      comparison,
     }, { original: orig?.data, modified: mod?.data });
     toast.success(record ? "تم تحديث السجل" : "تمت إضافة السوفت وير إلى المكتبة");
     onClose();
+    } catch (error) { toast.error((error as Error).message); }
+    finally { setSaving(false); }
   };
 
   return (
@@ -80,12 +92,12 @@ export function SoftwareForm({ open, onClose, record, defaults }: { open: boolea
         <div className="space-y-2">
           <FileSlot label="الملف المعدّل (Modified)" meta={modMeta} onPick={setMod} />
           <Field label="وسم التعديل"><input dir="ltr" list="tags" className={inputCls} value={tag} onChange={(e) => setTag(e.target.value)} /></Field>
-          <datalist id="tags"><option>Stage 1</option><option>Stage 2</option><option>DPF + EGR Off</option><option>AdBlue Off</option><option>DTC Off</option><option>Pop & Bang</option></datalist>
+          <datalist id="tags"><option>Calibration review</option><option>Stage 1</option><option>Stage 2</option></datalist>
         </div>
         <div className="sm:col-span-2"><Field label="ملاحظات فنية"><textarea className={inputCls} rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field></div>
       </div>
       {lockedOrig && <p className="mt-3 text-xs text-muted-foreground">الملف الأصلي محمي ولا يمكن استبداله أو تعديله بعد حفظه.</p>}
-      <div className="mt-5 flex justify-end gap-2"><Btn variant="outline" onClick={onClose}>إلغاء</Btn><Btn onClick={submit}>حفظ</Btn></div>
+      <div className="mt-5 flex justify-end gap-2"><Btn variant="outline" onClick={onClose}>إلغاء</Btn><Btn disabled={saving} onClick={() => void submit()}>{saving ? "جارٍ المقارنة والحفظ…" : "حفظ"}</Btn></div>
     </Modal>
   );
 }

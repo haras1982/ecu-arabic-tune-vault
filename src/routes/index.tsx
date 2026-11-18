@@ -8,6 +8,8 @@ import { downloadBytes } from "@/services/ecuProcessingEngine";
 
 export const Route = createFileRoute("/")({
   head: () => ({ meta: [
+    { property: "og:type", content: "website" },
+    { name: "twitter:card", content: "summary" },
     { title: "لوحة التحكم — ECU Master Lab" },
     { name: "description", content: "نظرة عامة على أنواع ECU ومكتبة السوفت وير وعمليات معالجة ملفات BIN." },
     { property: "og:title", content: "لوحة التحكم — ECU Master Lab" },
@@ -21,7 +23,7 @@ function Dashboard() {
   const [swOpen, setSwOpen] = useState(false);
   const [ecuOpen, setEcuOpen] = useState(false);
   const files = software.reduce((n, s) => n + (s.original ? 1 : 0) + (s.modified ? 1 : 0), 0);
-  const ok = logs.filter((l) => l.result === "success").length;
+  const ok = logs.filter((l) => l.result === "success" && l.audit?.checksumStatus === "verified" && l.audit.outputSha256 && (l.audit.bytesChanged ?? 0) > 0).length;
   const kpis = [
     { label: "أنواع وحدات التحكم ECU", v: ecuTypes.length, icon: Cpu },
     { label: "أرقام Software المسجلة", v: software.length, icon: Hash },
@@ -62,7 +64,7 @@ function Dashboard() {
                       <td className="px-4 py-3"><Mono>{l.ecuCode ?? "—"}</Mono></td>
                       <td className="px-4 py-3"><ResultBadge r={l.result} /></td>
                       <td className="px-4 py-3 text-muted-foreground"><Mono>{fmtDate(l.createdAt)}</Mono></td>
-                      <td className="px-4 py-3">{l.result === "success" && <Btn variant="outline" className="px-2 py-1" disabled={!blob} title={blob ? "تنزيل" : "الملف غير متوفر في هذه الجلسة"} onClick={() => blob && downloadBytes(blob, l.outputFileName!)}><Download className="h-4 w-4" /></Btn>}</td>
+                      <td className="px-4 py-3">{l.result === "success" && <Btn variant="outline" className="px-2 py-1" disabled={!blob} title={blob ? "تنزيل" : "الملف غير متوفر في هذه الجلسة"} onClick={() => { if (blob && l.outputFileName) downloadBytes(blob, l.outputFileName); }}><Download className="h-4 w-4" /></Btn>}</td>
                     </tr>
                   );
                 })}

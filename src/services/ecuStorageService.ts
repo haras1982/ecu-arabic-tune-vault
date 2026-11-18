@@ -24,7 +24,13 @@ const KEY = "ecu-master-lab-db-v1";
 const KB = 1024;
 const blobs = new Map<string, Uint8Array>();
 
-const ago = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
+// Stable sample timestamps prevent SSR/client hydration differences.
+const ago = (h: number) => new Date(Date.UTC(2026, 10, 17, 0) - h * 3600_000).toISOString();
+
+export function ensureSupportedTypes(db: EcuDatabase): EcuDatabase {
+  if (db.ecuTypes.some((e) => e.code.toUpperCase() === "EDC16C39")) return db;
+  return { ...db, ecuTypes: [...db.ecuTypes, { id: "ecu-edc16c39", code: "EDC16C39", manufacturer: "Bosch", mcu: "MPC563 / MPC564", expectedSizeBytes: 1024 * KB, notes: "الحجم يختلف حسب طريقة القراءة والإصدار؛ لا يتوفر مدقق Checksum موثّق." }] };
+}
 
 export function seedDatabase(): EcuDatabase {
   const ecuTypes: EcuType[] = [
@@ -48,7 +54,7 @@ export function seedDatabase(): EcuDatabase {
     { id: "log-3", fileName: "308_partial.bin", sizeBytes: 2048 * KB, softwareNumber: "10SW012458", ecuCode: "SID807EVO", result: "incompatible", reason: "حجم الملف لا يطابق السجل (2048 KB بدلاً من 4096 KB)", createdAt: ago(8), outputFileName: null, outputBlobKey: null },
     { id: "log-4", fileName: "unknown_dump.bin", sizeBytes: 512 * KB, softwareNumber: null, ecuCode: null, result: "unrecognized", reason: "لم يتم العثور على رقم سوفت وير داخل الملف", createdAt: ago(3), outputFileName: null, outputBlobKey: null },
   ];
-  return { ecuTypes, software, logs };
+  return ensureSupportedTypes({ ecuTypes, software, logs });
 }
 
 export const ecuStorageService: EcuStorageService = {
@@ -63,18 +69,21 @@ export const ecuStorageService: EcuStorageService = {
           if (s.original) s.original.hasData = blobs.has(`${s.id}:original`);
           if (s.modified) s.modified.hasData = blobs.has(`${s.id}:modified`);
         });
-        db.logs.forEach((l) => { if (l.outputBlobKey && !blobs.has(l.outputBlobKey)) l.outputBlobKey = null; });
-        return db;
+        // Keep output keys and all historical records, even when bytes are unavailable.
+        return ensureSupportedTypes(db);
       }
-    } catch { /* fall through */ }
+    } catch (error) { throw new Error("تعذر قراءة البيانات المحفوظة؛ لم يتم حذفها أو استبدالها. " + String(error)); }
     return seedDatabase();
   },
   save(db) {
     if (typeof window === "undefined") return;
     localStorage.setItem(KEY, JSON.stringify(db));
   },
-  putBlob: (k, d) => void blobs.set(k, d),
-  getBlob: (k) => blobs.get(k),
+  putBlob: (k, d) => {
+    if (k.endsWith(":original") && blobs.has(k)) throw new Error("الملف الأصلي محفوظ للقراءة فقط");
+    blobs.set(k, new Uint8Array(d));
+  },
+  getBlob: (k) => { const data = blobs.get(k); return data ? new Uint8Array(data) : undefined; },
   hasBlob: (k) => blobs.has(k),
   deleteBlob: (k) => void blobs.delete(k),
 };

@@ -1,25 +1,28 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { AlertTriangle, CheckCircle2, Download, FlaskConical, Loader2, ShieldCheck, UploadCloud, XCircle } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { useEcu, storage } from "@/lib/ecu/store";
 import { Btn, Card, Field, Mono, PageHeader, inputCls } from "@/components/ecu/ui";
 import { SoftwareForm, type PickedFile } from "@/components/ecu/forms";
-import { analyzeBinary, buildTestBinary, downloadBytes, formatSize, applyDiff, computeDiff, matchAnalysis, validateBinFile } from "@/services/ecuProcessingEngine";
+import { analyzeBinary, buildTestBinary, downloadBytes, formatSize, compareBinaries, processVerifiedModification, processingReadiness, matchAnalysis, validateBinFile } from "@/services/ecuProcessingEngine";
 import type { MatchOutcome } from "@/services/ecuTypes";
 
 export const Route = createFileRoute("/processor")({
   head: () => ({ meta: [
+    { property: "og:type", content: "website" },
+    { name: "twitter:card", content: "summary" },
     { title: "معالجة ملفات BIN — ECU Master Lab" },
     { name: "description", content: "فحص ملفات BIN والتحقق من التوافق متعدد العوامل وتوليد الملف المعدّل." },
-    { property: "og:title", content: "معالجة ملفات BIN" },
+    { property: "og:title", content: "معالجة ملفات BIN — ECU Master Lab" },
     { property: "og:description", content: "فحص ثنائي حقيقي وتحقق صارم قبل التعديل." },
   ] }),
   component: ProcessorPage,
 });
 
 function ProcessorPage() {
-  const { ecuTypes, software, addLog } = useEcu();
+  const { ecuTypes, software, addLog, saveSoftware } = useEcu();
+  const selection = useRef(0);
   const [busy, setBusy] = useState(false);
   const [drag, setDrag] = useState(false);
   const [input, setInput] = useState<PickedFile | null>(null);
@@ -28,46 +31,67 @@ function ProcessorPage() {
   const [addOpen, setAddOpen] = useState(false);
   const [t, setT] = useState({ ecu: ecuTypes[0]?.code ?? "EDC17C57", sw: "1037542891", kb: "4096" });
 
-  const run = async (fileName: string, data: Uint8Array) => {
+  const run = async (fileName: string, data: Uint8Array, ticket = ++selection.current) => {
     setBusy(true); setDone(null); setOut(null);
     try {
       const a = await analyzeBinary(fileName, data, ecuTypes);
+      if (ticket !== selection.current) return;
       const m = matchAnalysis(a, software, ecuTypes, (r) => storage.hasBlob(`${r.id}:modified`));
       setInput({ data, meta: { fileName, sizeBytes: a.sizeBytes, sha256: a.sha256, uploadedAt: new Date().toISOString(), hasData: true } });
       setOut(m);
-      if (m.kind !== "A") addLog({
+      if (m.kind === "A") {
+        const ori = storage.getBlob(`${m.record.id}:original`);
+        const mod = storage.getBlob(`${m.record.id}:modified`);
+        if (ori && mod) {
+          const comparison = await compareBinaries(ori, mod);
+          if (ticket !== selection.current) return;
+          saveSoftware({ ...m.record, comparison });
+        }
+      }
+      addLog({
         fileName, sizeBytes: a.sizeBytes, softwareNumber: a.detectedSoftwareNumbers[0] ?? a.fileNameSoftwareNumbers[0] ?? null, ecuCode: m.kind === "C" && m.ecu ? m.ecu.code : a.detectedEcuCodes[0] ?? null,
-        result: m.kind === "B" ? "not_found" : m.record ? "incompatible" : "unrecognized", reason: m.kind === "B" ? "رقم السوفت وير غير مسجل في المكتبة" : m.reasons.join(" | "), outputFileName: null, outputBlobKey: null,
+        result: m.kind === "A" ? "inspected" : m.kind === "B" ? "not_found" : m.record ? "incompatible" : "unrecognized", reason: m.kind === "A" ? "اكتمل فحص المرجع؛ " + (processingReadiness(m.record, m.ecu) ?? "بانتظار المعالجة") : m.kind === "B" ? "رقم السوفت وير غير مسجل في المكتبة" : m.reasons.join(" | "), outputFileName: null, outputBlobKey: null,
+        audit: { stage: "inspection", inputSha256: a.sha256, checksumStatus: "unverified", ...(m.kind === "A" ? { referenceSha256: m.record.original?.sha256, modifiedSha256: m.record.modified?.sha256 } : {}) },
       });
     } catch (e) { toast.error("تعذر قراءة الملف: " + (e as Error).message); }
-    setBusy(false);
+    if (ticket === selection.current) setBusy(false);
   };
   const onFile = async (f?: File): Promise<void> => {
     if (!f) return;
+    const ticket = ++selection.current;
+    setInput(null); setOut(null); setDone(null);
     const v = validateBinFile(f.name, f.size);
     if (!v.ok) { toast.error(v.error); return; }
     let data: Uint8Array;
     try { data = new Uint8Array(await f.arrayBuffer()); }
     catch (e) { toast.error(`فشل قراءة الملف "${f.name}" من الجهاز: ${(e as Error).message || "خطأ غير معروف"}`); return; }
     if (data.length !== f.size) { toast.error(`قراءة ناقصة: تم قراءة ${data.length} من ${f.size} بايت`); return; }
-    await run(f.name.trim(), data);
+    await run(f.name.trim(), data, ticket);
   };
   const apply = async (): Promise<void> => {
     if (out?.kind !== "A" || !input) return;
+    if (busy) return;
     const r = out.record;
+    const ticket = selection.current;
     const mod = storage.getBlob(`${r.id}:modified`);
     const ori = storage.getBlob(`${r.id}:original`);
     if (!mod || !r.modified) { toast.error("الملف المعدّل غير متوفر"); return; }
     if (!ori) { toast.error("بيانات الملف الأصلي غير محمّلة في هذه الجلسة — مطلوبة لحساب الفروقات"); return; }
+    setBusy(true);
     try {
-      const res = await applyDiff(input.data, computeDiff(ori, mod));
+      const res = await processVerifiedModification(input.data, ori, mod, r, out.ecu);
+      if (ticket !== selection.current) return;
       const name = input.meta.fileName.replace(/\.bin$/i, "") + `_${r.modified.tag.replace(/[^A-Za-z0-9]+/g, "_")}.bin`;
       const key = `out:${Date.now()}`;
       storage.putBlob(key, res.data);
-      addLog({ fileName: input.meta.fileName, sizeBytes: input.meta.sizeBytes, softwareNumber: r.softwareNumber, ecuCode: out.ecu.code, result: "success", reason: `تطبيق ${r.modified.tag} — ${res.regions} منطقة / ${res.bytesChanged} بايت`, outputFileName: name, outputBlobKey: key });
+      addLog({ fileName: input.meta.fileName, sizeBytes: input.meta.sizeBytes, softwareNumber: r.softwareNumber, ecuCode: out.ecu.code, result: "success", reason: `تطبيق ${r.modified.tag} — ${res.regions} منطقة / ${res.bytesChanged} بايت`, outputFileName: name, outputBlobKey: key, audit: { stage: "processing", inputSha256: input.meta.sha256, referenceSha256: r.original?.sha256, modifiedSha256: r.modified.sha256, outputSha256: res.sha256, outputSizeBytes: res.data.length, bytesChanged: res.bytesChanged, regionOffsets: (await compareBinaries(ori, mod)).regions.map((region) => region.offset), checksumStatus: "verified" } });
       setDone({ name, data: res.data, sha: res.sha256, regions: res.regions, bytes: res.bytesChanged });
       toast.success("تم توليد الملف بنجاح");
-    } catch (e) { toast.error((e as Error).message); }
+    } catch (e) {
+      const reason = (e as Error).message;
+      addLog({ fileName: input.meta.fileName, sizeBytes: input.meta.sizeBytes, softwareNumber: r.softwareNumber, ecuCode: out.ecu.code, result: "incompatible", reason, outputFileName: null, outputBlobKey: null, audit: { stage: "processing", inputSha256: input.meta.sha256, referenceSha256: r.original?.sha256, modifiedSha256: r.modified?.sha256, checksumStatus: "unverified" } });
+      toast.error(reason);
+    } finally { if (ticket === selection.current) setBusy(false); }
   };
 
   const a = out?.analysis;
@@ -94,6 +118,7 @@ function ProcessorPage() {
                 <div><dt className="text-xs text-muted-foreground">توقيعات ECU المكتشفة</dt><dd><Mono>{a.detectedEcuCodes.join(", ") || "—"}</Mono></dd></div>
                 <div><dt className="text-xs text-muted-foreground">رقم Software من اسم الملف (تلميح فقط)</dt><dd><Mono>{a.fileNameSoftwareNumbers.join(", ") || "—"}</Mono></dd></div>
                 <div><dt className="text-xs text-muted-foreground">المعالج MCU</dt><dd><Mono>{a.detectedMcus.join(", ") || "—"}</Mono></dd></div>
+                <div><dt className="text-xs text-muted-foreground">MCU من الاسم (تلميح فقط)</dt><dd><Mono>{a.fileNameMcus.join(", ") || "—"}</Mono></dd></div>
                 <div className="sm:col-span-2"><dt className="text-xs text-muted-foreground">SHA-256</dt><dd className="break-all"><Mono>{a.sha256 || "—"}</Mono></dd></div>
               </dl>
             </Card>
@@ -101,23 +126,24 @@ function ProcessorPage() {
 
           {out?.kind === "A" && (
             <Card className="border-success/40 bg-success/5 p-5">
-              <div className="flex items-center gap-2 text-lg font-bold text-success"><CheckCircle2 className="h-6 w-6" />تطابق كامل ومتوافق</div>
+              <div className="flex items-center gap-2 text-lg font-bold text-success"><CheckCircle2 className="h-6 w-6" />الملف يطابق المرجع — سلامة التعديل غير معتمدة</div>
               <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
                 <div><dt className="text-xs text-muted-foreground">Software</dt><dd><Mono className="font-bold">{out.record.softwareNumber}</Mono></dd></div>
                 <div><dt className="text-xs text-muted-foreground">ECU</dt><dd><Mono className="font-bold">{out.ecu.code}</Mono> · <Mono>{out.ecu.manufacturer}</Mono></dd></div>
                 <div><dt className="text-xs text-muted-foreground">الحجم المتحقق</dt><dd><Mono>{out.analysis.sizeBytes.toLocaleString("en")} bytes</Mono></dd></div>
                 <div><dt className="text-xs text-muted-foreground">التعديل</dt><dd><Mono>{out.record.modified?.tag}</Mono></dd></div>
-                <div className="sm:col-span-2"><dt className="text-xs text-muted-foreground">Checksum الأصلي (المكتبة)</dt><dd className="break-all"><Mono>{out.record.original?.sha256 ?? "—"}</Mono></dd></div>
-                <div className="sm:col-span-2"><dt className="text-xs text-muted-foreground">Checksum المعدّل</dt><dd className="break-all"><Mono>{out.record.modified?.sha256}</Mono></dd></div>
+                <div className="sm:col-span-2"><dt className="text-xs text-muted-foreground">SHA-256 الأصلي (المكتبة)</dt><dd className="break-all"><Mono>{out.record.original?.sha256 ?? "—"}</Mono></dd></div>
+                <div className="sm:col-span-2"><dt className="text-xs text-muted-foreground">SHA-256 المعدّل</dt><dd className="break-all"><Mono>{out.record.modified?.sha256}</Mono></dd></div>
                 {out.record.notes && <div className="sm:col-span-2"><dt className="text-xs text-muted-foreground">ملاحظات المكتبة</dt><dd>{out.record.notes}</dd></div>}
               </dl>
+              {processingReadiness(out.record, out.ecu) && <p className="mt-4 text-sm text-destructive">{processingReadiness(out.record, out.ecu)}</p>}
               <div className="mt-5 flex flex-wrap items-center gap-3">
-                {!done ? <Btn onClick={apply}><ShieldCheck className="h-4 w-4" />تطبيق التعديل وتوليد الملف</Btn>
+                {!done ? <Btn disabled={busy} onClick={apply}><ShieldCheck className="h-4 w-4" />تطبيق التعديل وتوليد الملف</Btn>
                   : <Btn variant="navy" onClick={() => downloadBytes(done.data, done.name)}><Download className="h-4 w-4" />تنزيل <Mono>{done.name}</Mono></Btn>}
                 <span className="text-xs text-muted-foreground">الملف المرفوع والملف الأصلي في المكتبة لا يتم تعديلهما.</span>
               </div>
               {done && <p className="mt-2 break-all text-xs text-success">تم تطبيق <Mono>{done.regions}</Mono> منطقة تعديل (<Mono>{done.bytes}</Mono> بايت) على ملفك · SHA-256 الناتج: <Mono>{done.sha}</Mono></p>}
-              {done && <p className="mt-1 text-xs text-warning-foreground">تنبيه: لا يتم إعادة حساب Checksum الخاص بالـ ECU تلقائياً — استخدم أداة تصحيح Checksum قبل الكتابة على السيارة.</p>}
+              {done && <p className="mt-1 text-xs text-warning-foreground">تم التحقق من Checksum عبر محلّل الإصدار؛ لا يغني ذلك عن تحقق مهني قبل الكتابة على السيارة.</p>}
             </Card>
           )}
 

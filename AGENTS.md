@@ -30,3 +30,6 @@ use the editor.
 <!-- LOVABLE:END -->
 
 - ECU data access goes only through src/services/ecuStorageService.ts and binary logic through src/services/ecuProcessingEngine.ts — so a SQLite/native engine can replace them without UI changes.
+- Persist byte comparisons as versioned metadata on software records, preserving existing storage keys and historical records; this supports audit without a database replacement.
+- Production processing requires an audited code-installed semantic/checksum adapter and exact reference hashes; low-level diff helpers are not a vehicle-readiness approval.
+- Keep sample timestamps and displayed dates UTC-stable to prevent server/browser hydration differences.

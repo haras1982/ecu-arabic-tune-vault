@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { ecuStorageService as svc, seedDatabase, type EcuDatabase } from "@/services/ecuStorageService";
 import type { EcuType, ProcessingLog, SoftwareRecord } from "@/services/ecuTypes";
+import { toast } from "sonner";
 
 const uid = (p: string) => `${p}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 
@@ -19,10 +20,11 @@ const EcuCtx = createContext<Ctx | null>(null);
 export function EcuProvider({ children }: { children: ReactNode }) {
   const [db, setDb] = useState<EcuDatabase>(() => seedDatabase());
   const [ready, setReady] = useState(false);
-  useEffect(() => { setDb(svc.load()); setReady(true); }, []);
+  useEffect(() => { try { setDb(svc.load()); setReady(true); } catch (error) { toast.error(String(error)); } }, []);
   const update = useCallback((fn: (d: EcuDatabase) => EcuDatabase) => {
+    if (!ready) throw new Error("البيانات لم تُحمّل؛ الحفظ محظور لحماية البيانات الحالية.");
     setDb((d) => { const n = fn(d); svc.save(n); return n; });
-  }, []);
+  }, [ready]);
 
   const value: Ctx = {
     ...db, ready,
@@ -31,6 +33,7 @@ export function EcuProvider({ children }: { children: ReactNode }) {
       : { ...d, ecuTypes: [...d.ecuTypes, { ...e, id: uid("ecu") }] }),
     deleteEcu: (id) => update((d) => ({ ...d, ecuTypes: d.ecuTypes.filter((x) => x.id !== id) })),
     saveSoftware: (r, blobs) => {
+      if (!ready) throw new Error("البيانات لم تُحمّل بعد");
       const id = r.id ?? uid("sw");
       const existing = db.software.find((s) => s.id === id);
       // Immutable original: once stored, it cannot be replaced.

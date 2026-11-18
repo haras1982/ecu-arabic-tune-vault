@@ -11,9 +11,11 @@ import type { EcuType } from "@/services/ecuTypes";
 export const Route = createFileRoute("/ecu-types")({
   validateSearch: (s: Record<string, unknown>): { open?: string | undefined } => ({ open: typeof s["open"] === "string" ? (s["open"] as string) : undefined }),
   head: () => ({ meta: [
+    { property: "og:type", content: "website" },
+    { name: "twitter:card", content: "summary" },
     { title: "إدارة أنواع ECU — ECU Master Lab" },
     { name: "description", content: "إضافة وتعديل أنواع وحدات التحكم ECU ومواصفاتها." },
-    { property: "og:title", content: "إدارة أنواع ECU" },
+    { property: "og:title", content: "إدارة أنواع ECU — ECU Master Lab" },
     { property: "og:description", content: "أنواع وحدات التحكم والمعالجات وأحجام الملفات القياسية." },
   ] }),
   component: EcuTypesPage,

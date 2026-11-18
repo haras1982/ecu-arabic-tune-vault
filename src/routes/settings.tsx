@@ -6,9 +6,11 @@ import { Btn, Card, Mono, PageHeader } from "@/components/ecu/ui";
 
 export const Route = createFileRoute("/settings")({
   head: () => ({ meta: [
+    { property: "og:type", content: "website" },
+    { name: "twitter:card", content: "summary" },
     { title: "الإعدادات وبنية المحرك — ECU Master Lab" },
     { name: "description", content: "قواعد التحقق وبنية محرك المعالجة وطبقة التخزين." },
-    { property: "og:title", content: "الإعدادات وبنية المحرك" },
+    { property: "og:title", content: "الإعدادات وبنية المحرك — ECU Master Lab" },
     { property: "og:description", content: "قواعد التحقق وبنية محرك معالجة ملفات ECU." },
   ] }),
   component: SettingsPage,

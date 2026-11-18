@@ -10,9 +10,11 @@ import type { SoftwareRecord } from "@/services/ecuTypes";
 export const Route = createFileRoute("/library")({
   validateSearch: (s: Record<string, unknown>): { q?: string | undefined } => ({ q: typeof s["q"] === "string" ? (s["q"] as string) : undefined }),
   head: () => ({ meta: [
+    { property: "og:type", content: "website" },
+    { name: "twitter:card", content: "summary" },
     { title: "مكتبة السوفت وير — ECU Master Lab" },
     { name: "description", content: "إدارة أرقام Software والملفات الأصلية المحمية والملفات المعدّلة." },
-    { property: "og:title", content: "مكتبة السوفت وير" },
+    { property: "og:title", content: "مكتبة السوفت وير — ECU Master Lab" },
     { property: "og:description", content: "أرقام Software وملفات BIN الأصلية والمعدّلة." },
   ] }),
   component: LibraryPage,
@@ -26,7 +28,7 @@ function LibraryPage() {
   const [form, setForm] = useState<{ rec?: SoftwareRecord } | null>(null);
   const [del, setDel] = useState<SoftwareRecord | null>(null);
   const list = useMemo(() => software.filter((s) => (!ecuF || s.ecuTypeId === ecuF) && (!q || [s.softwareNumber, s.notes, s.original?.fileName, s.modified?.fileName, s.modified?.tag].some((x) => x?.toLowerCase().includes(q.toLowerCase())))), [software, q, ecuF]);
-  const dl = (s: SoftwareRecord, kind: "original" | "modified") => { const b = storage.getBlob(`${s.id}:${kind}`); if (b) downloadBytes(b, s[kind]!.fileName); };
+  const dl = (s: SoftwareRecord, kind: "original" | "modified") => { const b = storage.getBlob(`${s.id}:${kind}`); const meta = s[kind]; if (b && meta) downloadBytes(b, meta.fileName); };
   return (
     <>
       <PageHeader title="إدارة مكتبة السوفت وير" sub={`${software.length} سجل`} actions={<Btn onClick={() => setForm({})}><Plus className="h-4 w-4" />إضافة رقم Software</Btn>} />
@@ -74,6 +76,12 @@ function LibraryPage() {
                   );
                 })}
               </div>
+              {s.comparison && <details className="mt-3 border-t border-border pt-3 text-xs">
+                <summary className="cursor-pointer font-semibold text-primary">نتائج المقارنة — <Mono>{s.comparison.regions.length}</Mono> منطقة · <Mono>{s.comparison.bytesChanged}</Mono> بايت متغير</summary>
+                <p className="my-2 text-warning-foreground">فروقات ثنائية فقط؛ لم تُعتمد سلامة الخرائط أو Checksum.</p>
+                <div className="max-h-64 overflow-auto"><table className="w-full text-start"><thead><tr>{["الإزاحة", "الطول", "الأصلي HEX", "المعدّل HEX"].map((label) => <th key={label} className="p-2 text-start">{label}</th>)}</tr></thead>
+                <tbody>{s.comparison.regions.map((region) => <tr key={region.offset} className="border-t border-border"><td className="p-2"><Mono>{"0x" + region.offset.toString(16).toUpperCase()}</Mono></td><td className="p-2"><Mono>{region.length}</Mono></td><td className="max-w-48 p-2"><Mono>{region.originalHex}</Mono></td><td className="max-w-48 p-2"><Mono>{region.modifiedHex}</Mono></td></tr>)}</tbody></table></div>
+              </details>}
             </Card>
           );
         })}
