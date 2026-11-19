@@ -35,3 +35,4 @@ use the editor.
 - Keep sample timestamps and displayed dates UTC-stable to prevent server/browser hydration differences.
 - Identifier extraction (ecuIdentify.ts), comparison (ecuCompare.ts) and compatibility (ecuCompatibility.ts) are separate concerns: comparison is byte-level only; compatibility is a multi-level verdict (compatible/conditional/rejected/unknown) that never treats "unknown" as a pass and never invents hardware/calibration IDs. Re-export new binary logic through ecuProcessingEngine.ts.
 - Audit log (db.audit) records upload/analyze/compare/compatibility/reject/rule-*/process-*/download. Reference files live on SoftwareRecord.references with per-file FileStatus and blob key `${recordId}:ref:${refId}`; never auto-merge or auto-trust them.
+- Cloud tables are an unconnected, tenant-scoped foundation; keep the current app on its existing local storage until a separate integration request, to preserve current data and behavior.
