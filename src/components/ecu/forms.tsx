@@ -1,3 +1,4 @@
+import { KNOWN_BRANDS, normalizeBrand } from "@/lib/ecu/libraryGroups";
 import { useState } from "react";
 import { Lock, Upload } from "lucide-react";
 import { toast } from "sonner";
@@ -119,6 +120,8 @@ function splitIds<K extends "hardwareIds" | "calibrationIds">(key: K, v: string)
   return list.length ? ({ [key]: list } as Record<K, string[]>) : ({} as Record<K, string[]>);
 }
 
+const OTHER_BRAND = "__other__";
+
 export function SoftwareForm({
   open,
   onClose,
@@ -138,7 +141,15 @@ export function SoftwareForm({
 }) {
   const { ecuTypes, software, saveSoftware } = useEcu();
   const [num, setNum] = useState(record?.softwareNumber ?? defaults?.softwareNumber ?? "");
-  const [brand, setBrand] = useState(record?.brand ?? "");
+  const initialBrand = normalizeBrand(record?.brand);
+  const [brandSel, setBrandSel] = useState(
+    !initialBrand
+      ? ""
+      : (KNOWN_BRANDS as readonly string[]).includes(initialBrand)
+        ? initialBrand
+        : OTHER_BRAND,
+  );
+  const [brandOther, setBrandOther] = useState(brandSel === OTHER_BRAND ? initialBrand : "");
   const [ecuId, setEcuId] = useState(
     record?.ecuTypeId ?? defaults?.ecuTypeId ?? ecuTypes[0]?.id ?? "",
   );
@@ -153,11 +164,16 @@ export function SoftwareForm({
   const origMeta = record?.original ?? orig?.meta ?? null;
   const modMeta = mod?.meta ?? record?.modified ?? null;
 
+  const brandValue = normalizeBrand(brandSel === OTHER_BRAND ? brandOther : brandSel);
   const submit = async (): Promise<void> => {
     if (saving) return;
     const n = num.trim();
     if (!n) {
       toast.error("أدخل رقم Software");
+      return;
+    }
+    if (brandSel === OTHER_BRAND && !brandValue) {
+      toast.error("أدخل اسم الماركة أو اختر ماركة من القائمة");
       return;
     }
     if (!ecuId) {
@@ -201,7 +217,7 @@ export function SoftwareForm({
           id: record?.id,
           softwareNumber: n,
           ecuTypeId: ecuId,
-          ...(brand.trim() ? { brand: brand.trim() } : {}),
+          ...(brandValue ? { brand: brandValue } : {}),
           notes,
           ...splitIds("hardwareIds", hwIds),
           ...splitIds("calibrationIds", calIds),
@@ -238,14 +254,34 @@ export function SoftwareForm({
             placeholder="1037542891"
           />
         </Field>
-        <Field label="الماركة (اختياري)" hint="مثل Volkswagen, BMW — تُستخدم لتصنيف المكتبة">
-          <input
+        <Field
+          label="الماركة (اختياري)"
+          hint="تُستخدم لتصنيف المكتبة؛ لا فرق بين الأحرف الكبيرة والصغيرة"
+        >
+          <select
             dir="ltr"
             className={inputCls}
-            value={brand}
-            onChange={(e) => setBrand(e.target.value)}
-            placeholder="Volkswagen"
-          />
+            value={brandSel}
+            onChange={(e) => setBrandSel(e.target.value)}
+          >
+            <option value="">— بدون ماركة —</option>
+            {KNOWN_BRANDS.map((b) => (
+              <option key={b} value={b}>
+                {b}
+              </option>
+            ))}
+            <option value={OTHER_BRAND}>أخرى…</option>
+          </select>
+          {brandSel === OTHER_BRAND && (
+            <input
+              dir="ltr"
+              className={inputCls + " mt-2"}
+              value={brandOther}
+              onChange={(e) => setBrandOther(e.target.value)}
+              placeholder="اسم الماركة"
+              aria-label="اسم الماركة الجديدة"
+            />
+          )}
         </Field>
         <Field label="نوع ECU">
           <select

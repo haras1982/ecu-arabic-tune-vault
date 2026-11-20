@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupLibrary } from "@/lib/ecu/libraryGroups";
+import { brandKey, groupLibrary, normalizeBrand } from "@/lib/ecu/libraryGroups";
 import type { EcuType, SoftwareRecord } from "@/services/ecuTypes";
 
 const ecu = (id: string, code: string, manufacturer: string): EcuType => ({
@@ -45,5 +45,26 @@ describe("groupLibrary", () => {
     expect(all).toHaveLength(2);
     expect(g).toHaveLength(1);
     expect(g[0]!.brand).toBe("");
+  });
+
+  it("merges brands that differ only by case, accents or spacing", () => {
+    const g = groupLibrary(
+      [
+        rec("a", "e1", "volkswagen"),
+        rec("b", "e1", "VOLKSWAGEN "),
+        rec("c", "e1", "Citroen"),
+        rec("d", "e1", "Citroën"),
+        rec("e", "e1", "my  brand"),
+        rec("f", "e1", "My Brand"),
+      ],
+      ecus,
+    );
+    expect(g.map((x) => x.brand)).toEqual(["Citroën", "my brand", "Volkswagen"]);
+  });
+  it("normalizeBrand uses the official spelling for known brands", () => {
+    expect(normalizeBrand("  mercedes-benz ")).toBe("Mercedes-Benz");
+    expect(normalizeBrand("citroen")).toBe("Citroën");
+    expect(normalizeBrand("  ")).toBe("");
+    expect(brandKey("SKODA")).toBe(brandKey("Skoda"));
   });
 });
