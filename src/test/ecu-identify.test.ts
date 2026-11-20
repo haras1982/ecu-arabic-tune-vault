@@ -81,4 +81,16 @@ describe("identifier extraction with provenance", () => {
     expect(sum.contentSoftwareNumbers).not.toContain("9999999999");
     expect(sum.readable).toBe(true);
   });
+
+  it("recognises a software number glued to the version token", async () => {
+    const d = build([{ at: 0x100, text: "\0" + "10375571021200D00N" + "\0" }]);
+    const sum = await identifyFile("x.bin", d, ecus);
+    expect(sum.contentSoftwareNumbers).toContain("1037557102");
+  });
+
+  it("still rejects longer pure-digit runs", async () => {
+    const d = build([{ at: 0x100, text: "\0" + "103755710212345678" + "\0" }]);
+    const sum = await identifyFile("x.bin", d, ecus);
+    expect(sum.contentSoftwareNumbers).not.toContain("1037557102");
+  });
 });

@@ -9,9 +9,11 @@
 import type { BinAnalysis, EcuType, ExtractedIdentifier, FileIdentitySummary } from "./ecuTypes";
 import { analyzeBinary, extractAsciiStrings, sha256Hex } from "./ecuProcessingEngine";
 
-/** Bosch software-number families. 10SWxxxxxx[suffix]; 103/1037xxxxxx. */
+/** Bosch software-number families. 10SWxxxxxx[suffix]; 103/1037xxxxxx.
+ * The 10-digit number may be glued to a version token (e.g. 10375571021200D00N): accepted only when
+ * 3–4 digits followed by a letter come right after, so longer pure-digit runs are still rejected. */
 const SW_RE =
-  /(?<![0-9A-Z])(10[0-9]{2}[0-9]{6})(?![0-9])|(?<![0-9A-Z])([0-9]{2}SW[0-9]{6}[0-9A-Z]{0,8})/gi;
+  /(?<![0-9A-Z])(10[0-9]{2}[0-9]{6})(?:(?![0-9])|(?=[0-9]{3,4}[0-9]*[A-Z]))|(?<![0-9A-Z])([0-9]{2}SW[0-9]{6}[0-9A-Z]{0,8})/gi;
 /** Bosch startup-block MCU label: "ME(D)/EDC17 SB_Vxx.xx.xx/1793". */
 const SB_MCU_RE = /SB_V[0-9.]+\/(17[0-9]{2})(?![0-9])/gi;
 /** Bosch project/code strings, e.g. "EDC17_C57", "EDC17C57", "MED17.5.25". */
