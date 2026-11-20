@@ -66,6 +66,8 @@ export interface SoftwareRecord {
   id: string;
   softwareNumber: string;
   ecuTypeId: string;
+  /** Vehicle brand (e.g. Volkswagen). Optional: legacy records have none and are grouped under "no brand". */
+  brand?: string;
   original: (BinFileMeta & { immutable: true }) | null;
   modified: (BinFileMeta & { tag: string }) | null;
   notes: string;

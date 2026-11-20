@@ -138,6 +138,7 @@ export function SoftwareForm({
 }) {
   const { ecuTypes, software, saveSoftware } = useEcu();
   const [num, setNum] = useState(record?.softwareNumber ?? defaults?.softwareNumber ?? "");
+  const [brand, setBrand] = useState(record?.brand ?? "");
   const [ecuId, setEcuId] = useState(
     record?.ecuTypeId ?? defaults?.ecuTypeId ?? ecuTypes[0]?.id ?? "",
   );
@@ -200,6 +201,7 @@ export function SoftwareForm({
           id: record?.id,
           softwareNumber: n,
           ecuTypeId: ecuId,
+          ...(brand.trim() ? { brand: brand.trim() } : {}),
           notes,
           ...splitIds("hardwareIds", hwIds),
           ...splitIds("calibrationIds", calIds),
@@ -234,6 +236,15 @@ export function SoftwareForm({
             value={num}
             onChange={(e) => setNum(e.target.value)}
             placeholder="1037542891"
+          />
+        </Field>
+        <Field label="الماركة (اختياري)" hint="مثل Volkswagen, BMW — تُستخدم لتصنيف المكتبة">
+          <input
+            dir="ltr"
+            className={inputCls}
+            value={brand}
+            onChange={(e) => setBrand(e.target.value)}
+            placeholder="Volkswagen"
           />
         </Field>
         <Field label="نوع ECU">
