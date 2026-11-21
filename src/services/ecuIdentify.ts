@@ -10,10 +10,10 @@ import type { BinAnalysis, EcuType, ExtractedIdentifier, FileIdentitySummary } f
 import { analyzeBinary, extractAsciiStrings, sha256Hex } from "./ecuProcessingEngine";
 
 /** Bosch software-number families. 10SWxxxxxx[suffix]; 103/1037xxxxxx.
- * The 10-digit number may be glued to a version token (e.g. 10375571021200D00N): accepted only when
- * 3–4 digits followed by a letter come right after, so longer pure-digit runs are still rejected. */
+ * Group 3: a 1037xxxxxx number glued to its version token (e.g. 10375571021200D00N → 1037557102);
+ * only when exactly 4 digits then a letter follow, so longer pure-digit runs are still rejected. */
 const SW_RE =
-  /(?<![0-9A-Z])(10[0-9]{2}[0-9]{6})(?:(?![0-9])|(?=[0-9]{3,4}[0-9]*[A-Z]))|(?<![0-9A-Z])([0-9]{2}SW[0-9]{6}[0-9A-Z]{0,8})/gi;
+  /(?<![0-9A-Z])(10[0-9]{2}[0-9]{6})(?![0-9])|(?<![0-9A-Z])([0-9]{2}SW[0-9]{6}[0-9A-Z]{0,8})|(?<![0-9])(1037[0-9]{6})(?=[0-9]{4}[A-Z])/gi;
 /** Bosch startup-block MCU label: "ME(D)/EDC17 SB_Vxx.xx.xx/1793". */
 const SB_MCU_RE = /SB_V[0-9.]+\/(17[0-9]{2})(?![0-9])/gi;
 /** Bosch project/code strings, e.g. "EDC17_C57", "EDC17C57", "MED17.5.25". */
@@ -42,7 +42,7 @@ export function extractIdentifiers(
 
   // Software numbers (content) — record each offset.
   for (const m of text.matchAll(SW_RE)) {
-    const value = (m[1] ?? m[2] ?? "").toUpperCase();
+    const value = (m[1] ?? m[2] ?? m[3] ?? "").toUpperCase();
     if (value)
       pushUnique(map, {
         kind: "software",
@@ -99,7 +99,7 @@ export function extractIdentifiers(
   // File-name identifiers (software + MCU) — always low confidence, marked as name-only.
   const nm = fileName.toUpperCase();
   for (const m of nm.matchAll(SW_RE)) {
-    const value = (m[1] ?? m[2] ?? "").toUpperCase();
+    const value = (m[1] ?? m[2] ?? m[3] ?? "").toUpperCase();
     if (value)
       pushUnique(map, {
         kind: "software",

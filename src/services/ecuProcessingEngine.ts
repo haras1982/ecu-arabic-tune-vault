@@ -59,6 +59,9 @@ const SW_PATTERNS = [
   /(?<![0-9])(10[0-9]{8})(?![0-9])/g,
   /(?<![0-9])([0-9]{2}SW[0-9]{6})/gi,
   /(?<![0-9])(28[0-9]{6})(?![0-9])/g,
+  // Bosch 1037xxxxxx glued to its version token, e.g. "10375571021200D00N" → 1037557102.
+  // Requires exactly 4 digits then a letter right after, so pure-digit runs are not split.
+  /(?<![0-9])(1037[0-9]{6})(?=[0-9]{4}[A-Z])/gi,
 ];
 export const KNOWN_MCUS = [
   "TC1793",
