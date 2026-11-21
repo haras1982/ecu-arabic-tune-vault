@@ -68,6 +68,12 @@ export interface SoftwareRecord {
   ecuTypeId: string;
   /** Vehicle brand (e.g. Volkswagen). Optional: legacy records have none and are grouped under "no brand". */
   brand?: string;
+  /**
+   * Software numbers extracted from the ORIGINAL file's content when it was saved (never from its name).
+   * Matching uses these; legacy records without them fall back to `softwareNumber`.
+   * The original's SHA-256 is `original.sha256`.
+   */
+  contentSoftwareNumbers?: string[];
   original: (BinFileMeta & { immutable: true }) | null;
   modified: (BinFileMeta & { tag: string }) | null;
   notes: string;
@@ -259,13 +265,28 @@ export interface ReferenceDiff {
   firstOffsets: number[];
 }
 
-export type MatchOutcome =
-  /** A = byte-identical to the reference original. */
+/**
+ * How a file relates to the library, decided from CONTENT only (software number found in the bytes +
+ * SHA-256). The file name is never used; it is shown as a hint only.
+ */
+export type ContentIdentity =
+  /** No software number in the file content. */
+  | { status: "no-content-sw" }
+  /** Software number found in content, but no record carries it. */
+  | { status: "not-registered"; softwareNumber: string }
+  /** Same software number AND same SHA-256 as a stored reference original. */
+  | { status: "reference-match"; softwareNumber: string }
+  /** Same software number, but the bytes differ from the stored reference original. */
+  | { status: "same-sw-different-file"; softwareNumber: string };
+
+export type MatchOutcome = /** A = byte-identical to the reference original. */
+(
   | { kind: "A"; analysis: BinAnalysis; record: SoftwareRecord; ecu: EcuType }
   /** S = same software/ECU/size/signatures but different content: candidate for rule-based transfer, never automatically compatible. */
   | { kind: "S"; analysis: BinAnalysis; record: SoftwareRecord; ecu: EcuType }
   | { kind: "B"; analysis: BinAnalysis; softwareNumber: string | null; ecuCode: string | null }
-  | { kind: "C"; analysis: BinAnalysis; reasons: string[]; record?: SoftwareRecord; ecu?: EcuType };
+  | { kind: "C"; analysis: BinAnalysis; reasons: string[]; record?: SoftwareRecord; ecu?: EcuType }
+) & { identity: ContentIdentity };
 
 /* ---------- Compatibility engine (separate from comparison) ---------- */
 

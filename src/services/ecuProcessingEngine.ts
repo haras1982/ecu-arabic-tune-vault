@@ -5,6 +5,7 @@
 import type {
   BinAnalysis,
   EcuType,
+  ContentIdentity,
   MatchOutcome,
   ProcessingProfile,
   SoftwareRecord,
@@ -88,6 +89,11 @@ export function detectSoftwareNumbers(strings: string[]): string[] {
         if (value) found.add(value.toUpperCase());
       }
   return [...found];
+}
+
+/** Software numbers found in a binary's CONTENT (ASCII strings), never its name. */
+export function contentSoftwareNumbers(data: Uint8Array): string[] {
+  return detectSoftwareNumbers(extractAsciiStrings(data));
 }
 
 export function detectEcuCodes(strings: string[], known: EcuType[]): string[] {
@@ -207,10 +213,15 @@ export async function analyzeBinary(
 }
 
 /**
- * Strict rule: Software Number (from content) + ECU signature + MCU + exact byte size must agree,
- * a reference original and a real modified binary must exist.
- * A = byte-identical to the reference original. S = everything agrees except content: only a CANDIDATE
- * for rule-based transfer (evaluateTransfer decides). The software number alone never makes a file compatible.
+ * Content-only matching. The decision uses the software number found in the file's BYTES and its SHA-256;
+ * the file name is never used (it stays in `analysis.fileNameSoftwareNumbers` as a hint for the UI).
+ *
+ * - A = same content software number + byte-identical (SHA-256) to a stored reference original → accepted as
+ *   that reference (still needs the modified file's data to process).
+ * - S = same software number, different bytes, and ECU/MCU/size/signatures agree: only a CANDIDATE for
+ *   rule-based transfer (evaluateTransfer decides). Never accepted automatically.
+ * - B = software number found in content but no record carries it.
+ * - C = rejected; `reasons` says why.
  */
 export function matchAnalysis(
   a: BinAnalysis,
@@ -218,51 +229,73 @@ export function matchAnalysis(
   ecus: EcuType[],
   hasModifiedData: (r: SoftwareRecord) => boolean,
 ): MatchOutcome {
-  if (!a.readable) return { kind: "C", analysis: a, reasons: [a.error ?? "تعذر قراءة الملف"] };
-  const candidates = a.detectedSoftwareNumbers.length
-    ? a.detectedSoftwareNumbers
-    : a.fileNameSoftwareNumbers;
-  if (candidates.length === 0)
+  if (!a.readable)
     return {
       kind: "C",
       analysis: a,
+      reasons: [a.error ?? "تعذر قراءة الملف"],
+      identity: { status: "no-content-sw" },
+    };
+  const found = contentLibraryMatch(a, software);
+  const identity = found.identity;
+  if (identity.status === "no-content-sw")
+    return {
+      kind: "C",
+      analysis: a,
+      identity,
       reasons: [
-        "لم يتم العثور على رقم Software داخل محتوى الملف ولا في اسمه — قد يكون الملف تالفاً أو قراءة جزئية.",
+        "لم يتم العثور على رقم Software داخل محتوى الملف — قد يكون الملف تالفاً أو قراءة جزئية." +
+          (a.fileNameSoftwareNumbers.length
+            ? ` (اسم الملف يذكر ${a.fileNameSoftwareNumbers.join(", ")} لكنه تلميح فقط ولا يُعتمد عليه.)`
+            : ""),
       ],
     };
-
-  const up = (x: string) => x.toUpperCase();
-  const records = software.filter((s) =>
-    candidates.some(
-      (c) => up(c) === up(s.softwareNumber) || up(s.softwareNumber).startsWith(up(c)),
-    ),
-  );
-  if (!records.length)
+  if (identity.status === "not-registered")
     return {
       kind: "B",
       analysis: a,
-      softwareNumber: candidates[0] ?? null,
+      identity,
+      softwareNumber: identity.softwareNumber,
       ecuCode: a.detectedEcuCodes[0] ?? null,
     };
-  const exact = records.filter((s) => s.original?.sha256 === a.sha256);
-  const rec = exact.length === 1 ? exact[0] : records[0];
-  if (!rec) return { kind: "C", analysis: a, reasons: ["تعذر اختيار مرجع فريد."] };
 
+  const up = (x: string) => x.toUpperCase();
+  const records = found.records;
+
+  if (identity.status === "reference-match") {
+    // Bytes equal a stored reference original: size, signatures and MCU are those of the reference by definition.
+    const rec = found.exact[0]!;
+    const ecu = ecus.find((e) => e.id === rec.ecuTypeId);
+    const reasons: string[] = [];
+    if (found.exact.length > 1)
+      reasons.push("الملف مطابق لأكثر من سجل مرجعي؛ لا يمكن اختيار سجل تلقائياً.");
+    if (!ecu) reasons.push("نوع ECU المرتبط بالسجل غير موجود.");
+    if (!rec.modified) reasons.push("لا يوجد ملف معدّل مسجل لهذا السوفت وير في المكتبة.");
+    else if (!hasModifiedData(rec))
+      reasons.push(
+        "بيانات الملف المعدّل غير متوفرة في هذه الجلسة — أعد رفع الملف المعدّل في المكتبة.",
+      );
+    if (reasons.length || !ecu)
+      return ecu
+        ? { kind: "C", analysis: a, identity, reasons, record: rec, ecu }
+        : { kind: "C", analysis: a, identity, reasons, record: rec };
+    return { kind: "A", analysis: a, identity, record: rec, ecu };
+  }
+
+  // Same software number, different bytes: never accepted automatically.
+  const rec = records[0]!;
   const ecu = ecus.find((e) => e.id === rec.ecuTypeId);
   const reasons: string[] = [];
-  if (exact.length > 1 || (!exact.length && records.length > 1))
-    reasons.push("أكثر من مرجع محتمل؛ لا يمكن اختيار أول سجل تلقائياً.");
-  if (!a.detectedSoftwareNumbers.length)
-    reasons.push("رقم Software موجود في الاسم فقط؛ لا توجد أدلة من المحتوى.");
-  if (!rec.original) reasons.push("لا يوجد ملف أصلي مرجعي.");
-
+  if (records.length > 1)
+    reasons.push("أكثر من سجل بنفس رقم Software؛ لا يمكن اختيار أول سجل تلقائياً.");
+  if (!rec.original) reasons.push("لا يوجد ملف أصلي مرجعي محفوظ لهذا السجل.");
   if (!ecu) reasons.push("نوع ECU المرتبط بالسجل غير موجود.");
   else {
     if (a.detectedMcus.length && !a.detectedMcus.every((m) => up(ecu.mcu).includes(m)))
       reasons.push("توقيع المعالج في المحتوى لا يطابق المرجع.");
     if (a.detectedEcuCodes.length === 0)
       reasons.push(`لم يتم العثور على توقيع ECU (${ecu.code}) داخل الملف.`);
-    else if (a.detectedEcuCodes.length > 0 && !a.detectedEcuCodes.includes(ecu.code))
+    else if (!a.detectedEcuCodes.includes(ecu.code))
       reasons.push(
         `نوع ECU في الملف (${a.detectedEcuCodes.join(", ")}) لا يطابق السجل (${ecu.code}).`,
       );
@@ -280,11 +313,44 @@ export function matchAnalysis(
 
   if (reasons.length || !ecu)
     return ecu
-      ? { kind: "C", analysis: a, reasons, record: rec, ecu }
-      : { kind: "C", analysis: a, reasons, record: rec };
-  return rec.original?.sha256 === a.sha256
-    ? { kind: "A", analysis: a, record: rec, ecu }
-    : { kind: "S", analysis: a, record: rec, ecu };
+      ? { kind: "C", analysis: a, identity, reasons, record: rec, ecu }
+      : { kind: "C", analysis: a, identity, reasons, record: rec };
+  return { kind: "S", analysis: a, identity, record: rec, ecu };
+}
+
+/** Software numbers a record is matched by: those extracted from its original's content, else the typed one. */
+export function recordSoftwareNumbers(r: SoftwareRecord): string[] {
+  return r.contentSoftwareNumbers?.length ? r.contentSoftwareNumbers : [r.softwareNumber];
+}
+
+/**
+ * Finds library records for a file using content only: the software numbers found in the bytes and the SHA-256.
+ * `records` = records sharing a content software number; `exact` = those whose stored original has the same SHA-256.
+ */
+export function contentLibraryMatch(
+  a: Pick<BinAnalysis, "detectedSoftwareNumbers" | "sha256">,
+  software: SoftwareRecord[],
+): { identity: ContentIdentity; records: SoftwareRecord[]; exact: SoftwareRecord[] } {
+  const up = (x: string) => x.trim().toUpperCase();
+  const content = a.detectedSoftwareNumbers.map(up).filter(Boolean);
+  if (!content.length) return { identity: { status: "no-content-sw" }, records: [], exact: [] };
+  // A record number may carry a suffix the extractor doesn't (e.g. "10SW0196141200G00I" vs "10SW019614").
+  const sameNumber = (n: string) => content.some((c) => n === c || n.startsWith(c));
+  const records = software.filter((s) => recordSoftwareNumbers(s).map(up).some(sameNumber));
+  const softwareNumber =
+    content.find((c) =>
+      records.some((s) =>
+        recordSoftwareNumbers(s)
+          .map(up)
+          .some((n) => n === c || n.startsWith(c)),
+      ),
+    ) ?? content[0]!;
+  if (!records.length)
+    return { identity: { status: "not-registered", softwareNumber }, records, exact: [] };
+  const exact = a.sha256 ? records.filter((s) => s.original?.sha256 === a.sha256) : [];
+  return exact.length
+    ? { identity: { status: "reference-match", softwareNumber }, records, exact }
+    : { identity: { status: "same-sw-different-file", softwareNumber }, records, exact };
 }
 
 export interface DiffRegion {

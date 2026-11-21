@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { useEcu, storage } from "@/lib/ecu/store";
 import {
   compareBinaries,
+  contentSoftwareNumbers,
   formatSize,
   sha256Hex,
   inspectContent,
@@ -238,6 +239,21 @@ export function SoftwareForm({
         { original: orig?.data, modified: mod?.data },
       );
       toast.success(record ? "تم تحديث السجل" : "تمت إضافة السوفت وير إلى المكتبة");
+      if (orig?.data) {
+        const inContent = contentSoftwareNumbers(orig.data);
+        const up = n.toUpperCase();
+        if (!inContent.length)
+          toast.warning("لم يُعثر على رقم Software داخل محتوى الملف الأصلي", {
+            description:
+              "السبب: الملف لا يحتوي رقماً بصيغة معروفة.\nالإجراء التالي: المطابقة ستعتمد على الرقم الذي أدخلته وبصمة SHA-256 فقط؛ تأكد من صحة الرقم.",
+            duration: 8000,
+          });
+        else if (!inContent.some((c) => up === c || up.startsWith(c)))
+          toast.warning("الرقم المُدخل لا يطابق الرقم الموجود داخل الملف الأصلي", {
+            description: `السبب: المحتوى يحتوي ${inContent.join(", ")} بينما أدخلت ${n}.\nالإجراء التالي: المطابقة تعتمد على رقم المحتوى؛ صحّح رقم السجل إن كان خاطئاً.`,
+            duration: 8000,
+          });
+      }
       onClose();
     } catch (error) {
       toastExplained({

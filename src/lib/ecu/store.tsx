@@ -13,6 +13,7 @@ import type {
   SavedComparison,
   SoftwareRecord,
 } from "@/services/ecuTypes";
+import { contentSoftwareNumbers } from "@/services/ecuProcessingEngine";
 import { toast } from "sonner";
 
 const uid = (p: string) =>
@@ -143,8 +144,18 @@ export function EcuProvider({ children }: { children: ReactNode }) {
         modified = { ...modified, hasData: true };
       }
       if (!modified) svc.deleteBlob(`${id}:modified`);
+      // Content identity of the reference original: software numbers read from its bytes (never its name).
+      // Computed when the original's bytes arrive; kept from the stored record afterwards (originals are write-once).
+      const storedOriginal = existing?.original ? svc.getBlob(`${id}:original`) : undefined;
+      const contentNumbers = existing?.original
+        ? (existing.contentSoftwareNumbers ??
+          (storedOriginal ? contentSoftwareNumbers(storedOriginal) : r.contentSoftwareNumbers))
+        : blobs?.original
+          ? contentSoftwareNumbers(blobs.original)
+          : r.contentSoftwareNumbers;
       const rec: SoftwareRecord = {
         ...r,
+        ...(contentNumbers ? { contentSoftwareNumbers: contentNumbers } : {}),
         id,
         original,
         modified,

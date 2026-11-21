@@ -16,7 +16,7 @@ import { Btn, Card, Field, Mono, PageHeader, inputCls } from "@/components/ecu/u
 import { SoftwareForm, type PickedFile } from "@/components/ecu/forms";
 import { ChecksList } from "@/components/ecu/ChecksList";
 import { ErrorExplain, toastExplained } from "@/components/ecu/ErrorExplain";
-import { explain, explainDecision, explainOutcome } from "@/lib/ecu/errorMessages";
+import { KNOWN_ERRORS, explain, explainDecision, explainOutcome } from "@/lib/ecu/errorMessages";
 import {
   analyzeBinary,
   buildTestBinary,
@@ -134,7 +134,8 @@ function ProcessorPage() {
       addLog({
         fileName,
         sizeBytes: a.sizeBytes,
-        softwareNumber: a.detectedSoftwareNumbers[0] ?? a.fileNameSoftwareNumbers[0] ?? null,
+        // Content only: the file name never identifies the software.
+        softwareNumber: a.detectedSoftwareNumbers[0] ?? null,
         ecuCode:
           m.kind === "B"
             ? (a.detectedEcuCodes[0] ?? null)
@@ -151,7 +152,7 @@ function ProcessorPage() {
                 : "incompatible",
         reason:
           m.kind === "B"
-            ? "رقم السوفت وير غير مسجل في المكتبة"
+            ? KNOWN_ERRORS["sw-not-in-library"].what
             : m.kind === "C"
               ? m.reasons.join(" | ")
               : dec?.allowed
@@ -403,9 +404,17 @@ function ProcessorPage() {
                 )}
                 {decision?.allowed ? "الملف قابل للمعالجة وفق قواعد موثّقة" : "المعالجة مرفوضة"}
               </div>
+              {out.kind === "S" && (
+                <div
+                  className="mt-2 rounded-lg border border-warning/50 bg-accent p-3"
+                  data-testid="same-sw-different-file"
+                >
+                  <ErrorExplain error={KNOWN_ERRORS["same-sw-different-file"]} tone="warning" />
+                </div>
+              )}
               <p className="mt-1 text-sm">
                 {out.kind === "A"
-                  ? "الملف مطابق بالبايت للأصلي المرجعي."
+                  ? "الملف مطابق للنسخة المرجعية المحفوظة: رقم Software من المحتوى وبصمة SHA-256 متطابقان."
                   : "رقم Software ونوع ECU والحجم متطابقة لكن المحتوى مختلف عن المرجع — يُقرّر القبول بقواعد المعالجة فقط."}{" "}
                 المرجع: <Mono className="font-bold">{out.record.softwareNumber}</Mono> ·{" "}
                 <Mono>{out.ecu.code}</Mono> · <Mono>{out.record.modified?.tag}</Mono>

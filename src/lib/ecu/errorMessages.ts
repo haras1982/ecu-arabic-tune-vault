@@ -17,6 +17,8 @@ export interface ExplainedError {
 export type KnownErrorCode =
   | "sw-not-found"
   | "sw-not-in-library"
+  | "same-sw-different-file"
+  | "reference-match-blocked"
   | "modified-incompatible"
   | "modified-size-mismatch"
   | "modified-identical"
@@ -31,13 +33,23 @@ export type KnownErrorCode =
 export const KNOWN_ERRORS: Record<KnownErrorCode, ExplainedError> = {
   "sw-not-found": {
     what: "لم يُعثر على رقم البرنامج (Software) في الملف.",
-    why: "لا يحتوي محتوى الملف ولا اسمه على رقم Software بصيغة Bosch معروفة؛ قد يكون الملف تالفاً، أو قراءة جزئية، أو من نوع ECU لا يدعمه التعرّف التلقائي.",
+    why: "لا يحتوي محتوى الملف على رقم Software بصيغة Bosch معروفة؛ قد يكون الملف تالفاً، أو قراءة جزئية، أو من نوع ECU لا يدعمه التعرّف التلقائي. اسم الملف لا يُستخدم في القرار.",
     next: "تأكد من أن الملف قراءة كاملة من الجهاز، أو أضف السجل يدوياً في المكتبة مع رقم Software الصحيح ثم أعد الفحص.",
   },
   "sw-not-in-library": {
-    what: "رقم البرنامج غير مسجّل في المكتبة.",
-    why: "تم التعرّف على رقم Software من الملف، لكن لا يوجد سجل مطابق له مع ملف أصلي وملف معدّل موثّقين.",
+    what: "لم يتم العثور على سوفت وير مسجل بهذا الرقم.",
+    why: "رقم Software المستخرج من محتوى الملف لا يطابق أي سجل محفوظ في المكتبة. اسم الملف لا يُستخدم في المطابقة.",
     next: "أضف هذا السوفت وير إلى المكتبة مع ملفه الأصلي والمعدّل، ثم أعد فحص الملف.",
+  },
+  "same-sw-different-file": {
+    what: "الملف من السوفت وير نفسه لكنه ليس النسخة المرجعية المحفوظة.",
+    why: "رقم Software داخل الملف يطابق سجلاً في المكتبة، لكن بصمة SHA-256 للملف تختلف عن بصمة الملف الأصلي المحفوظ، أي أن المحتوى مختلف.",
+    next: "لن يُقبل الملف تلقائياً. راجع الفروقات مع المرجع؛ لا تتم المعالجة إلا بقاعدة معالجة موثّقة لهذا ECU/Software وبعد اجتياز كل الفحوص.",
+  },
+  "reference-match-blocked": {
+    what: "الملف مطابق للنسخة المرجعية المحفوظة، لكن المعالجة متوقفة.",
+    why: "رقم Software وبصمة SHA-256 يطابقان المرجع، لكن بيانات السجل غير مكتملة (انظر التفاصيل أدناه).",
+    next: "افتح السجل في المكتبة وأكمل ما ينقصه (الملف المعدّل أو نوع ECU)، ثم أعد الفحص.",
   },
   "modified-incompatible": {
     what: "الملف غير متوافق مع السجل المرجعي.",
@@ -102,15 +114,22 @@ export function formatExplained(e: ExplainedError): { title: string; description
   return { title: e.what, description: `السبب: ${e.why}\nالإجراء التالي: ${e.next}` };
 }
 
-/** Explains a non-matching processor outcome (B or C). Returns null for A/S. */
+/** Explains a non-matching processor outcome (B or C), from content identity only. Returns null for A/S. */
 export function explainOutcome(out: MatchOutcome): ExplainedError | null {
   if (out.kind === "B") return KNOWN_ERRORS["sw-not-in-library"];
   if (out.kind !== "C") return null;
   const a = out.analysis;
   if (!a.readable) return explain("invalid-file", a.error);
-  if (!a.detectedSoftwareNumbers.length && !a.fileNameSoftwareNumbers.length)
-    return KNOWN_ERRORS["sw-not-found"];
-  return KNOWN_ERRORS["modified-incompatible"];
+  switch (out.identity.status) {
+    case "no-content-sw":
+      return KNOWN_ERRORS["sw-not-found"];
+    case "not-registered":
+      return KNOWN_ERRORS["sw-not-in-library"];
+    case "reference-match":
+      return KNOWN_ERRORS["reference-match-blocked"];
+    case "same-sw-different-file":
+      return KNOWN_ERRORS["same-sw-different-file"];
+  }
 }
 
 /** Explains why a transfer decision blocks processing because of profiles; null otherwise. */
