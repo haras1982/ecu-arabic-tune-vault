@@ -13,6 +13,8 @@ import {
 } from "@/services/ecuProcessingEngine";
 import { FILE_STATUS_LABELS, type FileStatus, type SoftwareRecord } from "@/services/ecuTypes";
 import { groupLibrary } from "@/lib/ecu/libraryGroups";
+import { explain } from "@/lib/ecu/errorMessages";
+import { toastExplained } from "@/components/ecu/ErrorExplain";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/library")({
@@ -379,7 +381,7 @@ function RefFilesModal({ record, onClose }: { record: SoftwareRecord; onClose():
     if (!f) return;
     const v = validateBinFile(f.name, f.size);
     if (!v.ok) {
-      toast.error(v.error);
+      toastExplained(explain("invalid-file", v.error));
       return;
     }
     setBusy(true);
@@ -387,7 +389,7 @@ function RefFilesModal({ record, onClose }: { record: SoftwareRecord; onClose():
       const data = new Uint8Array(await f.arrayBuffer());
       const content = inspectContent(data);
       if (!content.ok) {
-        toast.error(content.error);
+        toastExplained(explain("invalid-file", content.error));
         return;
       }
       const sha = await sha256Hex(data);
@@ -413,7 +415,11 @@ function RefFilesModal({ record, onClose }: { record: SoftwareRecord; onClose():
       setSource("");
       setNotes("");
     } catch (e) {
-      toast.error((e as Error).message);
+      toastExplained({
+        what: "تعذّر إرفاق الملف المرجعي.",
+        why: (e as Error).message || "خطأ غير معروف.",
+        next: "أعد اختيار الملف وحاول مجدداً؛ إن كانت مساحة تخزين المتصفح ممتلئة فاحذف ملفات غير مستخدمة أولاً.",
+      });
     } finally {
       setBusy(false);
     }

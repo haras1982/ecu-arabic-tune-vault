@@ -15,6 +15,8 @@ import { useEcu, storage } from "@/lib/ecu/store";
 import { Btn, Card, Field, Mono, PageHeader, inputCls } from "@/components/ecu/ui";
 import { SoftwareForm, type PickedFile } from "@/components/ecu/forms";
 import { ChecksList } from "@/components/ecu/ChecksList";
+import { ErrorExplain, toastExplained } from "@/components/ecu/ErrorExplain";
+import { explain, explainDecision, explainOutcome } from "@/lib/ecu/errorMessages";
 import {
   analyzeBinary,
   buildTestBinary,
@@ -26,6 +28,7 @@ import {
   matchAnalysis,
   validateBinFile,
   type TransferDecision,
+  profilesFor,
 } from "@/services/ecuProcessingEngine";
 import type {
   MatchOutcome,
@@ -179,7 +182,7 @@ function ProcessorPage() {
           fileNames: [fileName],
         });
     } catch (e) {
-      toast.error("تعذر قراءة الملف: " + (e as Error).message);
+      toastExplained(explain("file-read-failed", (e as Error).message));
     }
     if (ticket === selection.current) setBusy(false);
   };
@@ -190,20 +193,25 @@ function ProcessorPage() {
     reset();
     const v = validateBinFile(f.name, f.size);
     if (!v.ok) {
-      toast.error(v.error);
+      toastExplained(explain("invalid-file", v.error));
       return;
     }
     let data: Uint8Array;
     try {
       data = new Uint8Array(await f.arrayBuffer());
     } catch (e) {
-      toast.error(
-        `فشل قراءة الملف "${f.name}" من الجهاز: ${(e as Error).message || "خطأ غير معروف"}`,
+      toastExplained(
+        explain(
+          "file-read-failed",
+          `فشل قراءة "${f.name}" من الجهاز: ${(e as Error).message || "خطأ غير معروف"}`,
+        ),
       );
       return;
     }
     if (data.length !== f.size) {
-      toast.error(`قراءة ناقصة: تم قراءة ${data.length} من ${f.size} بايت`);
+      toastExplained(
+        explain("file-read-failed", `قراءة ناقصة: تمت قراءة ${data.length} من ${f.size} بايت فقط.`),
+      );
       return;
     }
     addAudit({
@@ -266,6 +274,11 @@ function ProcessorPage() {
   };
 
   const a = out?.analysis;
+  const outcomeError = out ? explainOutcome(out) : null;
+  const decisionError =
+    out && (out.kind === "A" || out.kind === "S")
+      ? explainDecision(decision, out.record, profilesFor(profiles, out.record, out.ecu).length)
+      : null;
   return (
     <>
       <PageHeader
@@ -397,10 +410,28 @@ function ProcessorPage() {
                 المرجع: <Mono className="font-bold">{out.record.softwareNumber}</Mono> ·{" "}
                 <Mono>{out.ecu.code}</Mono> · <Mono>{out.record.modified?.tag}</Mono>
               </p>
-              {!decision && (
-                <p className="mt-3 text-sm text-destructive">
-                  ملفات المرجع (الأصلي والمعدّل) غير محمّلة في هذا المتصفح — أعد رفعها في المكتبة.
-                </p>
+              {decisionError && (
+                <div className="mt-3 rounded-lg border border-destructive/40 bg-destructive/5 p-3">
+                  <ErrorExplain error={decisionError} />
+                  {decision && !decision.profile ? (
+                    <Link
+                      to="/profiles"
+                      className="mt-2 inline-block text-xs text-primary underline"
+                    >
+                      إضافة قواعد معالجة لهذا ECU/Software
+                    </Link>
+                  ) : (
+                    !decision && (
+                      <Link
+                        to="/library"
+                        search={{ q: out.record.softwareNumber }}
+                        className="mt-2 inline-block text-xs text-primary underline"
+                      >
+                        فتح السجل في المكتبة
+                      </Link>
+                    )
+                  )}
+                </div>
               )}
               {decision && <ChecksList checks={decision.checks} />}
               {out.kind === "S" && <ReferenceDiffPanel record={out.record} diff={refDiff} />}
@@ -445,27 +476,20 @@ function ProcessorPage() {
                   يثبتها البرنامج.
                 </p>
               )}
-              {decision && !decision.profile && (
-                <p className="mt-3 text-xs">
-                  <Link to="/profiles" className="text-primary underline">
-                    إضافة قواعد معالجة لهذا ECU/Software
-                  </Link>
-                </p>
-              )}
             </Card>
           )}
 
           {out?.kind === "B" && (
             <Card className="border-warning/50 bg-accent p-5">
-              <div className="flex items-center gap-2 text-lg font-bold text-warning-foreground">
-                <AlertTriangle className="h-6 w-6" />
-                السوفت وير غير موجود في المكتبة
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="mt-1 h-6 w-6 shrink-0 text-warning-foreground" />
+                <ErrorExplain error={outcomeError!} tone="warning">
+                  <p className="text-xs text-muted-foreground">
+                    الرقم المكتشف: <Mono className="font-bold">{out.softwareNumber}</Mono> · الحجم:{" "}
+                    <Mono>{formatSize(out.analysis.sizeBytes)}</Mono>
+                  </p>
+                </ErrorExplain>
               </div>
-              <p className="mt-2 text-sm">
-                رقم Software <Mono className="font-bold">{out.softwareNumber}</Mono> بحجم{" "}
-                <Mono>{formatSize(out.analysis.sizeBytes)}</Mono> غير مسجل. لا يمكن تطبيق أي تعديل
-                قبل إضافة سجل موثّق مع ملف معدّل.
-              </p>
               <Btn className="mt-4" onClick={() => setAddOpen(true)}>
                 إضافة هذا السوفت وير إلى المكتبة الآن
               </Btn>
@@ -474,16 +498,16 @@ function ProcessorPage() {
 
           {out?.kind === "C" && (
             <Card className="border-destructive/40 bg-destructive/5 p-5">
-              <div className="flex items-center gap-2 text-lg font-bold text-destructive">
-                <XCircle className="h-6 w-6" />
-                ملف غير متوافق أو تعذر التعرف عليه
+              <div className="flex items-start gap-2">
+                <XCircle className="mt-1 h-6 w-6 shrink-0 text-destructive" />
+                <ErrorExplain error={outcomeError!}>
+                  <ul className="list-disc space-y-1 ps-5 text-sm" aria-label="تفاصيل السبب">
+                    {out.reasons.map((r, i) => (
+                      <li key={i}>{r}</li>
+                    ))}
+                  </ul>
+                </ErrorExplain>
               </div>
-              <p className="mt-2 text-sm">تم حظر المعالجة للأسباب التالية:</p>
-              <ul className="mt-2 list-disc space-y-1 ps-5 text-sm">
-                {out.reasons.map((r, i) => (
-                  <li key={i}>{r}</li>
-                ))}
-              </ul>
               {out.record && <ReferenceDiffPanel record={out.record} diff={refDiff} />}
               {out.record && (
                 <p className="mt-3 text-xs text-muted-foreground">

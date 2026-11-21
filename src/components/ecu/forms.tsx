@@ -1,3 +1,5 @@
+import { toastExplained } from "@/components/ecu/ErrorExplain";
+import { explain } from "@/lib/ecu/errorMessages";
 import { KNOWN_BRANDS, normalizeBrand } from "@/lib/ecu/libraryGroups";
 import { useState } from "react";
 import { Lock, Upload } from "lucide-react";
@@ -97,7 +99,7 @@ function FileSlot({
               try {
                 onPick(await readBinFile(f));
               } catch (err) {
-                toast.error((err as Error).message || "فشل قراءة الملف");
+                toastExplained(explain("file-read-failed", (err as Error).message));
               }
             }}
           />
@@ -169,27 +171,34 @@ export function SoftwareForm({
     if (saving) return;
     const n = num.trim();
     if (!n) {
-      toast.error("أدخل رقم Software");
+      toastExplained(explain("missing-field", "رقم Software فارغ."));
       return;
     }
     if (brandSel === OTHER_BRAND && !brandValue) {
-      toast.error("أدخل اسم الماركة أو اختر ماركة من القائمة");
+      toastExplained(explain("missing-field", 'اخترت "أخرى" في الماركة دون كتابة اسمها.'));
       return;
     }
     if (!ecuId) {
-      toast.error("اختر نوع ECU");
+      toastExplained(explain("missing-field", "لم يتم اختيار نوع ECU."));
       return;
     }
     if (software.some((s) => s.softwareNumber === n && s.id !== record?.id)) {
-      toast.error("رقم Software مسجل مسبقاً");
+      toastExplained(
+        explain("duplicate-record", `رقم Software ${n} مسجّل مسبقاً في سجل آخر في المكتبة.`),
+      );
       return;
     }
     if (mod && origMeta && mod.meta.sizeBytes !== origMeta.sizeBytes) {
-      toast.error("حجم الملف المعدّل يجب أن يطابق حجم الملف الأصلي بالضبط");
+      toastExplained(
+        explain(
+          "modified-size-mismatch",
+          `حجم الملف المعدّل ${mod.meta.sizeBytes.toLocaleString("en")} بايت بينما الأصلي ${origMeta.sizeBytes.toLocaleString("en")} بايت؛ يجب أن يتطابقا تماماً.`,
+        ),
+      );
       return;
     }
     if (mod && origMeta && mod.meta.sha256 === origMeta.sha256) {
-      toast.error("الملف المعدّل مطابق للأصلي — لا يوجد تعديل فعلي");
+      toastExplained(explain("modified-identical"));
       return;
     }
     setSaving(true);
@@ -231,7 +240,11 @@ export function SoftwareForm({
       toast.success(record ? "تم تحديث السجل" : "تمت إضافة السوفت وير إلى المكتبة");
       onClose();
     } catch (error) {
-      toast.error((error as Error).message);
+      toastExplained({
+        what: "تعذّر حفظ السجل.",
+        why: (error as Error).message || "خطأ غير معروف.",
+        next: "تحقق من الملفات المختارة وأعد المحاولة؛ إن تكرر الخطأ أعد تحميل الصفحة.",
+      });
     } finally {
       setSaving(false);
     }
