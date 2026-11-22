@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   AlertTriangle,
   CheckCircle2,
+  Cog,
   Download,
   FlaskConical,
   Loader2,
@@ -16,6 +17,8 @@ import { Btn, Card, Field, Mono, PageHeader, inputCls } from "@/components/ecu/u
 import { SoftwareForm, type PickedFile } from "@/components/ecu/forms";
 import { ChecksList } from "@/components/ecu/ChecksList";
 import { ErrorExplain, toastExplained } from "@/components/ecu/ErrorExplain";
+import { RecognitionCard } from "@/components/ecu/RecognitionCard";
+import { processingStatus, recognizeFile } from "@/lib/ecu/recognition";
 import { KNOWN_ERRORS, explain, explainDecision, explainOutcome } from "@/lib/ecu/errorMessages";
 import {
   analyzeBinary,
@@ -276,6 +279,9 @@ function ProcessorPage() {
 
   const a = out?.analysis;
   const outcomeError = out ? explainOutcome(out) : null;
+  // Recognition is independent of SHA-256, processing profiles and check results.
+  const recognition = out ? recognizeFile(out, ecuTypes) : null;
+  const status = out ? processingStatus(out, decision) : null;
   const decisionError =
     out && (out.kind === "A" || out.kind === "S")
       ? explainDecision(decision, out.record, profilesFor(profiles, out.record, out.ecu).length)
@@ -327,6 +333,8 @@ function ProcessorPage() {
               }}
             />
           </label>
+
+          {recognition && <RecognitionCard r={recognition} />}
 
           {a && (
             <Card className="p-5">
@@ -385,24 +393,22 @@ function ProcessorPage() {
           {(out?.kind === "A" || out?.kind === "S") && (
             <Card
               className={
-                "p-5 " +
-                (decision?.allowed
-                  ? "border-success/40 bg-success/5"
-                  : "border-destructive/40 bg-destructive/5")
+                "p-5 " + (status?.ready ? "border-success/40 bg-success/5" : "border-border")
               }
+              data-testid="processing-card"
             >
               <div
                 className={
                   "flex items-center gap-2 text-lg font-bold " +
-                  (decision?.allowed ? "text-success" : "text-destructive")
+                  (status?.ready ? "text-success" : "text-foreground")
                 }
               >
-                {decision?.allowed ? (
+                {status?.ready ? (
                   <CheckCircle2 className="h-6 w-6" />
                 ) : (
-                  <XCircle className="h-6 w-6" />
+                  <Cog className="h-6 w-6 text-muted-foreground" />
                 )}
-                {decision?.allowed ? "الملف قابل للمعالجة وفق قواعد موثّقة" : "المعالجة مرفوضة"}
+                {status?.title}
               </div>
               {out.kind === "S" && (
                 <div
@@ -416,12 +422,11 @@ function ProcessorPage() {
                 {out.kind === "A"
                   ? "الملف مطابق للنسخة المرجعية المحفوظة: رقم Software من المحتوى وبصمة SHA-256 متطابقان."
                   : "رقم Software ونوع ECU والحجم متطابقة لكن المحتوى مختلف عن المرجع — يُقرّر القبول بقواعد المعالجة فقط."}{" "}
-                المرجع: <Mono className="font-bold">{out.record.softwareNumber}</Mono> ·{" "}
-                <Mono>{out.ecu.code}</Mono> · <Mono>{out.record.modified?.tag}</Mono>
+                وسم التعديل المرجعي: <Mono>{out.record.modified?.tag ?? "—"}</Mono>
               </p>
               {decisionError && (
-                <div className="mt-3 rounded-lg border border-destructive/40 bg-destructive/5 p-3">
-                  <ErrorExplain error={decisionError} />
+                <div className="mt-3 rounded-lg border border-warning/50 bg-accent p-3">
+                  <ErrorExplain error={decisionError} tone="warning" />
                   {decision && !decision.profile ? (
                     <Link
                       to="/profiles"
@@ -505,7 +510,26 @@ function ProcessorPage() {
             </Card>
           )}
 
-          {out?.kind === "C" && (
+          {out?.kind === "C" && recognition && (
+            <Card className="p-5" data-testid="processing-card">
+              <div className="flex items-center gap-2 text-lg font-bold">
+                <Cog className="h-6 w-6 text-muted-foreground" />
+                {status?.title}
+              </div>
+              <div className="mt-3 rounded-lg border border-warning/50 bg-accent p-3">
+                <ErrorExplain error={outcomeError!} tone="warning">
+                  <ul className="list-disc space-y-1 ps-5 text-sm" aria-label="تفاصيل السبب">
+                    {out.reasons.map((r, i) => (
+                      <li key={i}>{r}</li>
+                    ))}
+                  </ul>
+                </ErrorExplain>
+              </div>
+              {out.record && <ReferenceDiffPanel record={out.record} diff={refDiff} />}
+            </Card>
+          )}
+
+          {out?.kind === "C" && !recognition && (
             <Card className="border-destructive/40 bg-destructive/5 p-5">
               <div className="flex items-start gap-2">
                 <XCircle className="mt-1 h-6 w-6 shrink-0 text-destructive" />
