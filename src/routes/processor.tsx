@@ -278,6 +278,21 @@ function ProcessorPage() {
   };
 
   const a = out?.analysis;
+  // ECU + exact size are discovery hints only. They never authorize a binary transfer.
+  const similarCandidates =
+    out?.kind === "B"
+      ? software
+          .filter((record) => {
+            const ecu = ecuTypes.find((item) => item.id === record.ecuTypeId);
+            return (
+              !!record.original &&
+              record.original.sizeBytes === out.analysis.sizeBytes &&
+              !!ecu &&
+              out.analysis.detectedEcuCodes.includes(ecu.code)
+            );
+          })
+          .slice(0, 8)
+      : [];
   const outcomeError = out ? explainOutcome(out) : null;
   // Recognition is independent of SHA-256, processing profiles and check results.
   const recognition = out ? recognizeFile(out, ecuTypes) : null;
@@ -504,6 +519,46 @@ function ProcessorPage() {
                   </p>
                 </ErrorExplain>
               </div>
+              {similarCandidates.length > 0 && (
+                <div className="mt-4 space-y-2" data-testid="similar-reference-candidates">
+                  <div className="text-sm font-semibold">
+                    سجلات مرجعية مرشحة بنفس ECU والحجم ({similarCandidates.length})
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    هذه نتائج بحث أولي فقط. تشابه ECU والحجم لا يثبت تطابق بنية الملف أو توافق المعايرة،
+                    لذلك لن تُطبّق فروقاتها تلقائياً.
+                  </p>
+                  {similarCandidates.map((record) => {
+                    const ecu = ecuTypes.find((item) => item.id === record.ecuTypeId);
+                    return (
+                      <div
+                        key={record.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card p-3"
+                      >
+                        <div className="min-w-0 text-sm">
+                          <div className="font-semibold">
+                            <Mono>{record.softwareNumber}</Mono>
+                            <span className="ms-2 text-xs text-muted-foreground">
+                              {ecu?.code ?? "ECU غير معروف"}
+                            </span>
+                          </div>
+                          <div className="mt-1 text-xs text-muted-foreground">
+                            Original: <Mono>{record.original?.sizeBytes.toLocaleString("en")}</Mono> bytes
+                            {" · "}Modified: {record.modified ? record.modified.tag : "غير متوفر"}
+                          </div>
+                        </div>
+                        <Link
+                          to="/library"
+                          search={{ q: record.softwareNumber }}
+                          className="shrink-0 text-xs text-primary underline"
+                        >
+                          فتح السجل
+                        </Link>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
               <Btn className="mt-4" onClick={() => setAddOpen(true)}>
                 إضافة هذا السوفت وير إلى المكتبة الآن
               </Btn>
