@@ -278,21 +278,21 @@ function ProcessorPage() {
   };
 
   const a = out?.analysis;
+  const unmatchedAnalysis = out?.kind === "B" ? out.analysis : null;
   // ECU + exact size are discovery hints only. They never authorize a binary transfer.
-  const similarCandidates =
-    out?.kind === "B"
-      ? software
-          .filter((record) => {
-            const ecu = ecuTypes.find((item) => item.id === record.ecuTypeId);
-            return (
-              !!record.original &&
-              record.original.sizeBytes === out.analysis.sizeBytes &&
-              !!ecu &&
-              out.analysis.detectedEcuCodes.includes(ecu.code)
-            );
-          })
-          .slice(0, 8)
-      : [];
+  const similarCandidates = unmatchedAnalysis
+    ? software
+        .filter((record) => {
+          const ecu = ecuTypes.find((item) => item.id === record.ecuTypeId);
+          return (
+            !!record.original &&
+            record.original.sizeBytes === unmatchedAnalysis.sizeBytes &&
+            !!ecu &&
+            unmatchedAnalysis.detectedEcuCodes.includes(ecu.code)
+          );
+        })
+        .slice(0, 8)
+    : [];
   const outcomeError = out ? explainOutcome(out) : null;
   // Recognition is independent of SHA-256, processing profiles and check results.
   const recognition = out ? recognizeFile(out, ecuTypes) : null;
