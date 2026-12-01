@@ -14,6 +14,7 @@ import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { EcuProvider } from "@/lib/ecu/store";
 import { AppShell } from "@/components/ecu/AppShell";
+import { LicenseGate } from "@/components/license/LicenseGate";
 import { Toaster } from "@/components/ui/sonner";
 
 function NotFoundComponent() {
@@ -136,9 +137,11 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <EcuProvider>
-        <AppShell>
-          <Outlet />
-        </AppShell>
+        <LicenseGate>
+          <AppShell>
+            <Outlet />
+          </AppShell>
+        </LicenseGate>
         <Toaster position="top-center" dir="rtl" />
       </EcuProvider>
     </QueryClientProvider>
