@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { BadgeCheck, Copy, Download, KeyRound, Lock, Store } from "lucide-react";
+import { BadgeCheck, Copy, KeyRound, Lock, Store } from "lucide-react";
 import { toast } from "sonner";
 import { Btn, Card, Mono } from "@/components/ecu/ui";
 import { useLicense } from "@/components/license/LicenseGate";
@@ -15,7 +15,7 @@ import {
   useWorkshopName,
   verifyPin,
 } from "@/lib/app/prefs";
-import { promptInstall, useInstallState } from "@/lib/app/install";
+import { InstallAppButton } from "@/components/license/InstallAppButton";
 import type { LicenseInfo } from "@/lib/license/client";
 
 const PLAN_LABEL = { monthly: "شهري", annual: "سنوي", lifetime: "مدى الحياة" } as const;
@@ -41,11 +41,9 @@ export function describeStatus(info: LicenseInfo | null): { label: string; detai
 
 export function LicenseCard() {
   const { deviceId, info, source, activate } = useLicense();
-  const { installed } = useInstallState();
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [showManual, setShowManual] = useState(false);
   const st = describeStatus(info);
 
   async function copyId() {
@@ -67,12 +65,6 @@ export function LicenseCard() {
       toast.success("تم التفعيل بنجاح");
     } else setError(r.error);
   }
-  async function onInstall() {
-    const r = await promptInstall();
-    if (r === "manual") setShowManual(true);
-    else if (r === "accepted") toast.success("جارٍ تثبيت البرنامج");
-  }
-
   return (
     <Card className="p-5 lg:col-span-2" data-testid="license-card">
       <div id="license" className="mb-3 flex items-center gap-2 font-bold">
@@ -132,23 +124,7 @@ export function LicenseCard() {
         </div>
       </div>
       <div className="mt-5 border-t border-border pt-4">
-        {installed ? (
-          <p className="text-sm text-muted-foreground">البرنامج مثبّت على هذا الجهاز.</p>
-        ) : (
-          <>
-            <Btn variant="navy" onClick={() => void onInstall()}>
-              <Download className="h-4 w-4" />
-              تثبيت البرنامج على هذا الجهاز (Install App)
-            </Btn>
-            {showManual && (
-              <p className="mt-2 text-xs text-muted-foreground" data-testid="install-manual">
-                المتصفح لا يعرض نافذة التثبيت تلقائياً. في Chrome/Edge: القائمة ⋮ ← «تثبيت التطبيق»
-                أو «إضافة إلى الشاشة الرئيسية». في Safari (iPhone/iPad): زر المشاركة ← «إضافة إلى
-                الشاشة الرئيسية».
-              </p>
-            )}
-          </>
-        )}
+        <InstallAppButton />
       </div>
     </Card>
   );
