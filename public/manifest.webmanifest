@@ -1,0 +1,16 @@
+{
+  "name": "ECU Master Lab",
+  "short_name": "ECU Lab",
+  "description": "إدارة ومعالجة ملفات BIN وسوفت وير ECU",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "dir": "rtl",
+  "lang": "ar",
+  "background_color": "#0f1b3d",
+  "theme_color": "#0f1b3d",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

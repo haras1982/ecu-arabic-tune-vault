@@ -15,6 +15,8 @@ import { reportLovableError } from "../lib/lovable-error-reporting";
 import { EcuProvider } from "@/lib/ecu/store";
 import { AppShell } from "@/components/ecu/AppShell";
 import { LicenseGate } from "@/components/license/LicenseGate";
+import { PinGate } from "@/components/license/PinGate";
+import "@/lib/app/install";
 import { Toaster } from "@/components/ui/sonner";
 
 function NotFoundComponent() {
@@ -85,6 +87,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
+      { name: "theme-color", content: "#0f1b3d" },
       { title: "ECU Master Lab — إدارة ملفات ECU وملفات BIN" },
       {
         name: "description",
@@ -108,6 +111,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         href: appCss,
       },
       { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
+      { rel: "manifest", href: "/manifest.webmanifest" },
+      { rel: "apple-touch-icon", href: "/icon-192.png" },
     ],
   }),
   shellComponent: RootShell,
@@ -138,9 +143,11 @@ function RootComponent() {
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <EcuProvider>
         <LicenseGate>
-          <AppShell>
-            <Outlet />
-          </AppShell>
+          <PinGate>
+            <AppShell>
+              <Outlet />
+            </AppShell>
+          </PinGate>
         </LicenseGate>
         <Toaster position="top-center" dir="rtl" />
       </EcuProvider>

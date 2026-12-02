@@ -10,6 +10,7 @@ import {
 } from "@/services/ecuBackup";
 import { useEcu } from "@/lib/ecu/store";
 import { Btn, Card, Mono, PageHeader } from "@/components/ecu/ui";
+import { LicenseCard, PinCard, WorkshopNameCard } from "@/components/settings/AccountSections";
 
 export const Route = createFileRoute("/settings")({
   head: () => ({
@@ -210,6 +211,9 @@ function SettingsPage() {
     <>
       <PageHeader title="الإعدادات وبنية المحرك" />
       <div className="grid gap-6 lg:grid-cols-2">
+        <LicenseCard />
+        <WorkshopNameCard />
+        <PinCard />
         <Card className="p-5">
           <div className="mb-3 flex items-center gap-2 font-bold">
             <ShieldCheck className="h-5 w-5 text-primary" />
