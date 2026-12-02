@@ -46,3 +46,25 @@ describe("license client", () => {
     expect(await activateLicense("DEV-A", "k", { fetchImpl: ok({ ok: true, status: "active", expiresAt: "x" }) })).toEqual({ ok: true, expiresAt: "x" });
   });
 });
+
+import { proxyLicense, UPSTREAM_BASE, UPSTREAM_ORIGIN } from "@/lib/license/proxy";
+
+describe("license proxy", () => {
+  const req = (body: unknown, method = "POST") =>
+    new Request("https://ecu.afnes.com/api/license/check", method === "POST" ? { method, body: JSON.stringify(body) } : { method });
+  it("forwards only whitelisted fields to upstream with the trusted Origin", async () => {
+    const f = vi.fn(async () => new Response('{"allowed":true}', { status: 200 }));
+    const res = await proxyLicense("check", req({ deviceId: "DEV-A", evil: "x" }), f as unknown as typeof fetch);
+    expect(res.status).toBe(200);
+    const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(`${UPSTREAM_BASE}/api/public/license/check`);
+    expect((init.headers as Record<string, string>)["origin"]).toBe(UPSTREAM_ORIGIN);
+    expect(JSON.parse(init.body as string)).toEqual({ deviceId: "DEV-A" });
+  });
+  it("rejects unknown actions, bad methods, bad bodies; 502 when upstream is down", async () => {
+    expect((await proxyLicense("other", req({}))).status).toBe(404);
+    expect((await proxyLicense("check", req({}, "GET"))).status).toBe(405);
+    expect((await proxyLicense("activate", req({ deviceId: "D" }))).status).toBe(400);
+    expect((await proxyLicense("check", req({ deviceId: "D" }), down)).status).toBe(502);
+  });
+});

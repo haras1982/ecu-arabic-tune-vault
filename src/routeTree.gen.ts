@@ -19,6 +19,7 @@ import { Route as LogsRouteImport } from './routes/logs'
 import { Route as ProcessorRouteImport } from './routes/processor'
 import { Route as ProfilesRouteImport } from './routes/profiles'
 import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as ApiLicenseActionRouteImport } from './routes/api.license.$action'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -70,6 +71,11 @@ const SettingsRoute = SettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiLicenseActionRoute = ApiLicenseActionRouteImport.update({
+  id: '/api/license/$action',
+  path: '/api/license/$action',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -82,6 +88,7 @@ export interface FileRoutesByFullPath {
   '/processor': typeof ProcessorRoute
   '/profiles': typeof ProfilesRoute
   '/settings': typeof SettingsRoute
+  '/api/license/$action': typeof ApiLicenseActionRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -94,6 +101,7 @@ export interface FileRoutesByTo {
   '/processor': typeof ProcessorRoute
   '/profiles': typeof ProfilesRoute
   '/settings': typeof SettingsRoute
+  '/api/license/$action': typeof ApiLicenseActionRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -107,6 +115,7 @@ export interface FileRoutesById {
   '/processor': typeof ProcessorRoute
   '/profiles': typeof ProfilesRoute
   '/settings': typeof SettingsRoute
+  '/api/license/$action': typeof ApiLicenseActionRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -121,6 +130,7 @@ export interface FileRouteTypes {
     | '/processor'
     | '/profiles'
     | '/settings'
+    | '/api/license/$action'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -133,6 +143,7 @@ export interface FileRouteTypes {
     | '/processor'
     | '/profiles'
     | '/settings'
+    | '/api/license/$action'
   id:
     | '__root__'
     | '/'
@@ -145,6 +156,7 @@ export interface FileRouteTypes {
     | '/processor'
     | '/profiles'
     | '/settings'
+    | '/api/license/$action'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -158,6 +170,7 @@ export interface RootRouteChildren {
   ProcessorRoute: typeof ProcessorRoute
   ProfilesRoute: typeof ProfilesRoute
   SettingsRoute: typeof SettingsRoute
+  ApiLicenseActionRoute: typeof ApiLicenseActionRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -232,6 +245,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/license/$action': {
+      id: '/api/license/$action'
+      path: '/api/license/$action'
+      fullPath: '/api/license/$action'
+      preLoaderRoute: typeof ApiLicenseActionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -246,6 +266,7 @@ const rootRouteChildren: RootRouteChildren = {
   ProcessorRoute: ProcessorRoute,
   ProfilesRoute: ProfilesRoute,
   SettingsRoute: SettingsRoute,
+  ApiLicenseActionRoute: ApiLicenseActionRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -1,7 +1,9 @@
 // Client-side licensing gate logic. Talks only to the PUBLIC licensing endpoints;
 // no secrets live here. Pure functions + injectable fetch/storage so it is testable.
 
-export const LICENSE_API_BASE = "https://project-port-pixel-harbor.lovable.app";
+// Same-origin proxy (src/routes/api.license.$action.ts) forwards to the central backend
+// server-side, so the browser makes no cross-origin request.
+export const LICENSE_API_BASE = "/api/license";
 export const DEVICE_ID_KEY = "ecu_lab_device_id_v1";
 export const STATUS_CACHE_KEY = "ecu_lab_license_status_v1";
 export const CHECK_TIMEOUT_MS = 3000;
@@ -132,7 +134,7 @@ export async function checkLicense(
 ): Promise<CheckResult> {
   const storage = opts.storage === undefined ? safeStorage() : opts.storage;
   try {
-    const data = (await postJson("/api/public/license/check", { deviceId }, opts.fetchImpl ?? fetch, CHECK_TIMEOUT_MS)) as Partial<LicenseInfo>;
+    const data = (await postJson("/check", { deviceId }, opts.fetchImpl ?? fetch, CHECK_TIMEOUT_MS)) as Partial<LicenseInfo>;
     if (typeof data?.allowed !== "boolean" || typeof data.status !== "string") throw new Error("bad response");
     const info: LicenseInfo = {
       allowed: data.allowed,
@@ -163,7 +165,7 @@ export async function activateLicense(
 ): Promise<ActivateResult> {
   try {
     const data = (await postJson(
-      "/api/public/license/activate",
+      "/activate",
       { deviceId, licenseKey: licenseKey.trim() },
       opts.fetchImpl ?? fetch,
       opts.timeoutMs ?? 10000,
