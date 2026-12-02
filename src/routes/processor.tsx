@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
+import { useLicense } from "@/components/license/LicenseGate";
 import { useEcu, storage } from "@/lib/ecu/store";
 import { Btn, Card, Field, Mono, PageHeader, inputCls } from "@/components/ecu/ui";
 import { SoftwareForm, type PickedFile } from "@/components/ecu/forms";
@@ -71,6 +72,7 @@ export const Route = createFileRoute("/processor")({
 
 function ProcessorPage() {
   const { ecuTypes, software, profiles, addLog, addAudit, saveSoftware } = useEcu();
+  const { isLicensed, requireLicense } = useLicense();
   const selection = useRef(0);
   const [busy, setBusy] = useState(false);
   const [drag, setDrag] = useState(false);
@@ -226,6 +228,8 @@ function ProcessorPage() {
     await run(f.name.trim(), data, ticket);
   };
   const generate = (): void => {
+    // Trial mode is inspect-only: stop before anything is generated, logged or stored.
+    if (!requireLicense()) return;
     if (
       (out?.kind !== "A" && out?.kind !== "S") ||
       !input ||
@@ -459,7 +463,9 @@ function ProcessorPage() {
                   ) : (
                     <Btn
                       variant="navy"
+                      data-testid="download-output"
                       onClick={() => {
+                        if (!requireLicense()) return;
                         downloadBytes(done.data, done.name);
                         addAudit({
                           action: "download",
@@ -476,6 +482,15 @@ function ProcessorPage() {
                   <span className="text-xs text-muted-foreground">
                     يُبنى الناتج من ملفك الجديد؛ ملفك والملفات المرجعية لا تُعدَّل.
                   </span>
+                  {!isLicensed && (
+                    <span
+                      className="w-full text-xs font-semibold text-warning-foreground"
+                      data-testid="trial-note"
+                    >
+                      النسخة التجريبية للعرض والفحص فقط — الدمج وتحميل الملفات متاح في النسخة
+                      المرخصة.
+                    </span>
+                  )}
                 </div>
               )}
               {done && (

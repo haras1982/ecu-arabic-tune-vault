@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { ActivationDialog, ActivationSuccessDialog } from "@/components/license/LicenseDialogs";
 import {
   DEFAULT_CONTACT,
   activateLicense,
@@ -24,6 +25,10 @@ interface LicenseCtx {
   info: LicenseInfo | null;
   source: LicenseSource;
   locked: boolean;
+  /** True only for an active paid license (trial or unknown status is not licensed). */
+  isLicensed: boolean;
+  /** Returns true when allowed. Otherwise opens the activation dialog and returns false. */
+  requireLicense: () => boolean;
   refresh: () => Promise<void>;
   activate: (key: string) => Promise<ActivateResult>;
 }
@@ -34,6 +39,8 @@ const Ctx = createContext<LicenseCtx>({
   info: null,
   source: "pending",
   locked: false,
+  isLicensed: false,
+  requireLicense: () => false,
   refresh: noop,
   activate: async () => ({ ok: false, error: "no_provider" }),
 });
@@ -46,6 +53,8 @@ export function LicenseGate({ children }: { children: ReactNode }) {
   const [info, setInfo] = useState<LicenseInfo | null>(null);
   const [source, setSource] = useState<LicenseSource>("pending");
   const [locked, setLocked] = useState(false);
+  const [showActivation, setShowActivation] = useState(false);
+  const [showSuccess, setShowSuccess] = useState(false);
 
   const refresh = useCallback(async () => {
     const id = await getDeviceId();
@@ -70,18 +79,45 @@ export function LicenseGate({ children }: { children: ReactNode }) {
   const activate = useCallback(
     async (key: string) => {
       const r = await activateLicense(deviceId || (await getDeviceId()), key);
-      if (r.ok) await refresh();
+      if (r.ok) {
+        await refresh();
+        setShowActivation(false);
+        setShowSuccess(true);
+      }
       return r;
     },
     [deviceId, refresh],
   );
 
+  const isLicensed = info?.status === "active" && info.allowed;
+  const requireLicense = useCallback(() => {
+    if (isLicensed) return true;
+    setShowActivation(true);
+    return false;
+  }, [isLicensed]);
+
   const value = useMemo(
-    () => ({ deviceId, info, source, locked, refresh, activate }),
-    [deviceId, info, source, locked, refresh, activate],
+    () => ({ deviceId, info, source, locked, isLicensed, requireLicense, refresh, activate }),
+    [deviceId, info, source, locked, isLicensed, requireLicense, refresh, activate],
   );
 
-  return <Ctx.Provider value={value}>{locked ? <LockScreen /> : children}</Ctx.Provider>;
+  return (
+    <Ctx.Provider value={value}>
+      {locked ? <LockScreen /> : children}
+      <ActivationDialog
+        open={showActivation && !isLicensed}
+        onClose={() => setShowActivation(false)}
+        deviceId={deviceId}
+        info={info}
+        activate={activate}
+      />
+      <ActivationSuccessDialog
+        open={showSuccess}
+        onClose={() => setShowSuccess(false)}
+        info={info}
+      />
+    </Ctx.Provider>
+  );
 }
 
 function LockScreen() {
