@@ -1,5 +1,11 @@
 {
   "name": "ecu-master-lab",
   "compatibility_date": "2026-11-01",
-  "routes": [{ "pattern": "ecu.afnes.com/*", "zone_name": "afnes.com" }]
+  "compatibility_flags": ["nodejs_compat"],
+  "main": ".output/server/index.mjs",
+  "no_bundle": true,
+  "rules": [{ "type": "ESModule", "globs": ["**/*.mjs", "**/*.js"] }],
+  "assets": { "binding": "ASSETS", "directory": ".output/public" },
+  "build": { "command": "npm run build" },
+  "routes": [{ "pattern": "ecu.afnes.com", "custom_domain": true }]
 }
