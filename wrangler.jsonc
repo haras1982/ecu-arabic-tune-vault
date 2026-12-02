@@ -1,5 +1,5 @@
 {
   "name": "ecu-master-lab",
   "compatibility_date": "2026-11-01",
-  "routes": [{ "pattern": "afnes.com", "custom_domain": true }]
+  "routes": [{ "pattern": "ecu.afnes.com/*", "zone_name": "afnes.com" }]
 }
