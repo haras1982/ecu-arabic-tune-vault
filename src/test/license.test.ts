@@ -33,7 +33,7 @@ describe("license client", () => {
     expect(r).toMatchObject({ source: "cache", allowed: true });
   });
   it("offline cache respects known deadline and locked state", () => {
-    const base = { allowed: true, status: "trial", mode: "trial", plan: null, expiresAt: null, contact: { phone: "", email: "" } } as const;
+    const base = { allowed: true, status: "trial", mode: "trial", reason: null, plan: null, expiresAt: null, contact: { phone: "", email: "" } } as const;
     expect(evaluateCached({ ...base, trialEndsAt: "2020-01-01T00:00:00.000Z" })).toBe(false);
     expect(evaluateCached({ ...base, allowed: false, trialEndsAt: null })).toBe(false);
   });

@@ -11,7 +11,8 @@ export type LicenseStatus = "trial" | "active" | "expired" | "revoked";
 export interface LicenseInfo {
   allowed: boolean;
   status: LicenseStatus;
-  mode: "trial" | "licensed";
+  mode: "trial" | "licensed" | null;
+  reason: "trial_expired" | "license_expired" | "license_revoked" | null;
   plan: "monthly" | "annual" | "lifetime" | null;
   expiresAt: string | null;
   trialEndsAt: string | null;
@@ -77,7 +78,7 @@ export function readCachedStatus(storage: StorageLike | null = safeStorage()): L
     if (!raw) return null;
     const v = JSON.parse(raw) as Partial<LicenseInfo>;
     if (typeof v.allowed !== "boolean" || typeof v.status !== "string") return null;
-    return { contact: DEFAULT_CONTACT, mode: "trial", plan: null, expiresAt: null, trialEndsAt: null, ...v } as LicenseInfo;
+    return { contact: DEFAULT_CONTACT, mode: "trial", reason: null, plan: null, expiresAt: null, trialEndsAt: null, ...v } as LicenseInfo;
   } catch {
     return null;
   }
@@ -136,7 +137,8 @@ export async function checkLicense(
     const info: LicenseInfo = {
       allowed: data.allowed,
       status: data.status,
-      mode: data.mode ?? "trial",
+      mode: data.mode ?? null,
+      reason: data.reason ?? null,
       plan: data.plan ?? null,
       expiresAt: data.expiresAt ?? null,
       trialEndsAt: data.trialEndsAt ?? null,
@@ -174,7 +176,7 @@ export async function activateLicense(
 }
 
 export function lockReason(info: LicenseInfo | null): string {
-  if (info?.status === "revoked") return "تم إلغاء الترخيص لهذا الجهاز";
-  if (info?.status === "expired" && info.mode === "licensed") return "انتهى اشتراك الترخيص";
+  if (info?.reason === "license_revoked" || info?.status === "revoked") return "تم إلغاء الترخيص لهذا الجهاز";
+  if (info?.reason === "license_expired") return "انتهى اشتراك الترخيص";
   return "انتهت الفترة التجريبية (72 ساعة)";
 }
