@@ -15,10 +15,27 @@ import {
   PanelRightClose,
   PanelRightOpen,
   ListChecks,
+  Lock,
+  KeyRound,
 } from "lucide-react";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { useEcu } from "@/lib/ecu/store";
 import { Mono } from "./ui";
+import { useLicense } from "@/components/license/LicenseGate";
+import { describeStatus } from "@/components/settings/AccountSections";
+import { lockApp, useWorkshopName } from "@/lib/app/prefs";
+
+/** Locks the app behind the PIN, or sends the user to Settings when no PIN is set yet. */
+function useLock() {
+  const navigate = useNavigate();
+  return () => {
+    if (!lockApp()) {
+      toast.info("لا يوجد رمز سري. فعّله من الإعدادات أولاً.");
+      void navigate({ to: "/settings" });
+    }
+  };
+}
 
 const NAV = [
   { to: "/", label: "لوحة التحكم", icon: LayoutDashboard },
@@ -36,6 +53,8 @@ const NAV = [
 export function AppShell({ children }: { children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const path = useRouterState({ select: (s) => s.location.pathname });
+  const name = useWorkshopName();
+  const lock = useLock();
   return (
     <div dir="rtl" className="flex min-h-screen bg-background font-sans text-foreground">
       <aside
@@ -49,8 +68,8 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Cpu className="h-5 w-5" />
           </div>
           {!collapsed && (
-            <div dir="ltr" className="font-mono text-sm font-bold tracking-tight">
-              ECU Master Lab
+            <div className="truncate text-sm font-bold tracking-tight" title={name}>
+              {name}
             </div>
           )}
         </div>
@@ -75,6 +94,14 @@ export function AppShell({ children }: { children: ReactNode }) {
             );
           })}
         </nav>
+        <button
+          onClick={lock}
+          title="قفل البرنامج"
+          className="mx-3 flex items-center justify-center gap-2 rounded-lg bg-navy-border py-2 text-xs font-semibold text-navy-foreground hover:bg-primary hover:text-primary-foreground"
+        >
+          <Lock className="h-4 w-4" />
+          {!collapsed && "قفل / تسجيل الخروج"}
+        </button>
         <button
           onClick={() => setCollapsed((c) => !c)}
           className="m-3 flex items-center justify-center gap-2 rounded-lg py-2 text-xs text-navy-muted hover:bg-navy-border"
@@ -163,9 +190,16 @@ function TopBar() {
       );
     return r.slice(0, 10);
   }, [q, software, ecuTypes, logs, navigate]);
+  const name = useWorkshopName();
+  const lock = useLock();
+  const { info } = useLicense();
+  const status = describeStatus(info);
   const today = logs.filter((l) => Date.now() - +new Date(l.createdAt) < 86400_000).length;
   return (
     <header className="sticky top-0 z-40 flex h-16 items-center gap-3 border-b border-navy-border bg-navy px-4 text-navy-foreground md:px-6">
+      <div className="max-w-[9rem] shrink-0 truncate text-sm font-bold" title={name}>
+        {name}
+      </div>
       <div className="relative max-w-xl flex-1">
         <Search className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-navy-muted" />
         <input
@@ -210,6 +244,15 @@ function TopBar() {
           النظام يعمل
         </span>
         <Link
+          to="/settings"
+          hash="license"
+          title={status.detail}
+          className="hidden items-center gap-1.5 rounded-full bg-navy-border px-3 py-1 text-xs font-semibold text-navy-foreground hover:bg-primary hover:text-primary-foreground lg:inline-flex"
+        >
+          <KeyRound className="h-3.5 w-3.5" />
+          {status.label}
+        </Link>
+        <Link
           to="/processor"
           className="inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
         >
@@ -230,6 +273,15 @@ function TopBar() {
             </span>
           )}
         </Link>
+        <button
+          onClick={lock}
+          title="قفل البرنامج"
+          aria-label="قفل / تسجيل الخروج"
+          className="inline-flex items-center gap-1.5 rounded-lg p-2 text-navy-muted hover:bg-navy-border hover:text-navy-foreground"
+        >
+          <Lock className="h-5 w-5" />
+          <span className="hidden text-xs font-semibold xl:inline">قفل</span>
+        </button>
       </div>
     </header>
   );

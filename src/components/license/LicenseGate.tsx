@@ -1,64 +1,122 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   DEFAULT_CONTACT,
   activateLicense,
   checkLicense,
   getDeviceId,
   lockReason,
-  readCachedStatus,
+  type ActivateResult,
   type LicenseInfo,
 } from "@/lib/license/client";
 
-type GateState = { locked: boolean; info: LicenseInfo | null };
+export type LicenseSource = "pending" | "server" | "cache" | "offline-open";
 
+interface LicenseCtx {
+  deviceId: string;
+  info: LicenseInfo | null;
+  source: LicenseSource;
+  locked: boolean;
+  refresh: () => Promise<void>;
+  activate: (key: string) => Promise<ActivateResult>;
+}
+
+const noop = async () => {};
+const Ctx = createContext<LicenseCtx>({
+  deviceId: "",
+  info: null,
+  source: "pending",
+  locked: false,
+  refresh: noop,
+  activate: async () => ({ ok: false, error: "no_provider" }),
+});
+
+export const useLicense = () => useContext(Ctx);
+
+/** Provides license state to the whole app and shows the lock screen when access is denied. */
 export function LicenseGate({ children }: { children: ReactNode }) {
   const [deviceId, setDeviceId] = useState("");
-  const [state, setState] = useState<GateState>({ locked: false, info: null });
-  const [key, setKey] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [info, setInfo] = useState<LicenseInfo | null>(null);
+  const [source, setSource] = useState<LicenseSource>("pending");
+  const [locked, setLocked] = useState(false);
 
   const refresh = useCallback(async () => {
     const id = await getDeviceId();
     setDeviceId(id);
-    const cached = readCachedStatus();
     const res = await checkLicense(id);
-    if (res.source === "server") setState({ locked: !res.info.allowed, info: res.info });
-    else if (res.source === "cache") setState({ locked: !res.allowed, info: res.info });
-    else setState({ locked: false, info: cached });
+    if (res.source === "server") {
+      setInfo(res.info);
+      setLocked(!res.info.allowed);
+    } else if (res.source === "cache") {
+      setInfo(res.info);
+      setLocked(!res.allowed);
+    } else {
+      setLocked(false);
+    }
+    setSource(res.source);
   }, []);
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
 
+  const activate = useCallback(
+    async (key: string) => {
+      const r = await activateLicense(deviceId || (await getDeviceId()), key);
+      if (r.ok) await refresh();
+      return r;
+    },
+    [deviceId, refresh],
+  );
+
+  const value = useMemo(
+    () => ({ deviceId, info, source, locked, refresh, activate }),
+    [deviceId, info, source, locked, refresh, activate],
+  );
+
+  return <Ctx.Provider value={value}>{locked ? <LockScreen /> : children}</Ctx.Provider>;
+}
+
+function LockScreen() {
+  const { deviceId, info, activate } = useLicense();
+  const [key, setKey] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
   async function onActivate() {
     if (!key.trim() || busy) return;
     setBusy(true);
     setError("");
-    const r = await activateLicense(deviceId, key);
-    if (r.ok) {
-      setKey("");
-      await refresh();
-    } else {
-      setError(r.error);
-    }
+    const r = await activate(key);
+    if (r.ok) setKey("");
+    else setError(r.error);
     setBusy(false);
   }
 
-  if (!state.locked) return <>{children}</>;
-
-  const contact = state.info?.contact ?? DEFAULT_CONTACT;
+  const contact = info?.contact ?? DEFAULT_CONTACT;
   return (
-    <div dir="rtl" className="flex min-h-screen items-center justify-center bg-background px-4 text-foreground">
+    <div
+      dir="rtl"
+      className="flex min-h-screen items-center justify-center bg-background px-4 text-foreground"
+    >
       <div className="w-full max-w-md space-y-5 rounded-lg border border-border bg-card p-6 shadow-lg">
-        <h1 className="text-xl font-bold">{lockReason(state.info)}</h1>
+        <h1 className="text-xl font-bold">{lockReason(info)}</h1>
         <p className="text-sm text-muted-foreground">
           لمتابعة الاستخدام، أدخل كود التفعيل أو تواصل معنا للحصول على ترخيص.
         </p>
         <div>
           <div className="text-xs text-muted-foreground">معرّف الجهاز</div>
-          <div dir="ltr" className="mt-1 select-all rounded-md bg-muted px-3 py-2 font-mono text-sm">
+          <div
+            dir="ltr"
+            className="mt-1 select-all rounded-md bg-muted px-3 py-2 font-mono text-sm"
+          >
             {deviceId || "…"}
           </div>
         </div>
@@ -86,8 +144,12 @@ export function LicenseGate({ children }: { children: ReactNode }) {
           )}
         </div>
         <div className="border-t border-border pt-4 text-sm">
-          <div>الهاتف: <span dir="ltr">{contact.phone}</span></div>
-          <div>البريد: <span dir="ltr">{contact.email}</span></div>
+          <div>
+            الهاتف: <span dir="ltr">{contact.phone}</span>
+          </div>
+          <div>
+            البريد: <span dir="ltr">{contact.email}</span>
+          </div>
         </div>
       </div>
     </div>
